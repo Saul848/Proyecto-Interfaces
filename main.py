@@ -1,27 +1,23 @@
 """
-Reconocimiento de gestos (MediaPipe) y de voz (Vosk) con una palabra clave.
-en una interfaz a pantalla completa con botones
+Menu de recetas con gestos (MediaPipe) y voz con palabra clave (Vosk),
+interfaz hecha con PyQt6 a pantalla completa.
 
-Estructura de carpetas esperada:
-    main.py
+Estructura de carpetas esperada (igual que main.py):
+    app_qt.py
     models/
         gesture_recognizer.task
         vosk-model-small-es-...   (cualquier carpeta que empiece con "vosk-model")
 
-    Uso:
-    - El microfono siempre escucha, pero solo espera la PALABRA_CLAVE.
-    - Al oirla, el circulo cambia de color y tienes unos segundos para decir un comando.
-    - El boton de la flecha (abajo, centro) abre/cierra el panel de botones.
-    - Salir: tecla "q" o ESC, el boton Salir, o decir la palabra clave y luego "salir".
-
-    Salir: tecla "q" en la ventana, o decir "salir".
+Uso:
+    - Gesto "Pointing_Up" (dedo indice hacia arriba): el menu sube con animacion.
+    - Gesto "Thumb_Down" (pulgar hacia abajo): el menu baja.
+    - Voz: di la PALABRA_CLAVE y luego "abrir recetas" o "cerrar recetas".
+    - Teclado (para pruebas): M abre/cierra el menu; Q o ESC salen.
 """
 
-import ctypes
 import json
-import math
 import queue
-import threading
+import sys
 import time
 from pathlib import Path
 
@@ -30,10 +26,29 @@ import mediapipe as mp
 import sounddevice as sd
 from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision
+from PyQt6.QtCore import (
+    QEasingCurve,
+    QPoint,
+    QPropertyAnimation,
+    QRectF,
+    Qt,
+    QThread,
+    pyqtSignal,
+)
+from PyQt6.QtGui import QColor, QImage, QPainter
+from PyQt6.QtWidgets import (
+    QApplication,
+    QFrame,
+    QLabel,
+    QLineEdit,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
 from vosk import KaldiRecognizer, Model, SetLogLevel
 
 # --------------------------------------------------------------------------
-# Rutas
+# Configuracion
 # --------------------------------------------------------------------------
 BASE = Path(__file__).parent
 MODELOS = BASE / "models"
@@ -46,14 +61,31 @@ FRAMES_CONFIRMACION = 8       # cuadros seguidos para confirmar un gesto
 ENFRIAMIENTO = 1.5            # segundos minimos entre dos disparos del mismo gesto
 CONFIANZA_MINIMA = 0.6
 
-VENTANA = "Gestos y voz"
+DURACION_ANIMACION_MS = 450   # duracion de la animacion del menu
+ANCHO_PANEL = 0.85            # fraccion del ancho de la pantalla
+ALTO_PANEL = 0.62             # fraccion del alto de la pantalla
 
-# Colores en formato rgb
-VERDE = (60,170,80)
-NARANJA = (0,140, 255)
-GRIS_CLARO = (205, 205, 205)
-BLANCO = (255, 255, 255)
-NEGRO = (0,0,0)
+# Gesto -> accion (Closed_Fist, Open_Palm, Pointing_Up, Thumb_Down, Thumb_Up, Victory, ILoveYou)
+GESTO_A_ACCION = {
+    "Pointing_Up": "abrir_menu",
+    "Thumb_Down": "cerrar_menu",
+}
+
+# Frase hablada -> accion. Evito palabras con acento porque no estoy seguro
+# de como las escribe el modelo de Vosk.
+COMANDOS_VOZ = {
+    "abrir recetas": "abrir_menu",
+    "mostrar recetas": "abrir_menu",
+    "cerrar recetas": "cerrar_menu",
+    "ocultar recetas": "cerrar_menu",
+    "salir": "salir",
+}
+
+RECETAS = [
+    {"nombre": "Chilaquiles verdes", "dificultad": "Fácil", "tiempo": "30 minutos"},
+    {"nombre": "Chilaquiles verdes suizos", "dificultad": "Fácil", "tiempo": "30 minutos"},
+    {"nombre": "Chilaquiles verdes con rojo", "dificultad": "Fácil", "tiempo": "30 minutos"},
+]
 
 
 def buscar_modelo_vosk() -> Path:
@@ -63,371 +95,478 @@ def buscar_modelo_vosk() -> Path:
             return carpeta
     raise FileNotFoundError("No encontré un modelo de Vosk dentro de la carpeta models/")
 
-def tamano_pantalla():
-    try:
-        usuario = ctypes.winddl.user32
-        usuario.SetProcessDPIAware()
-        return usuario.GetSystemMetrics(0), usuario.GetSystemMetrics(1)
-    except Exception:
-        return 1200, 720
 
 # --------------------------------------------------------------------------
-# 1) ACCIONES: lo que tu programa sabe hacer
-#    Cambia el contenido de estas funciones por lo que necesite tu proyecto.
+# Estilos (QSS: el "CSS" de Qt)
 # --------------------------------------------------------------------------
-estado = {
-    "mensaje": "Listo", 
-    "volumen": 5,
-    "voz" : "espera",
-    "activo_hasta": 0.0,
+ESTILO = """
+QWidget { font-family: "Segoe UI"; }
+
+/* ---- Panel del menu ---- */
+#panel {
+    background: white;
+    border-top-left-radius: 28px;
+    border-top-right-radius: 28px;
 }
-detener = threading.Event()
-
-
-def accion_encender():
-    estado["mensaje"] = "Luz encendida"
-
-
-def accion_apagar():
-    estado["mensaje"] = "Luz apagada"
-
-
-def accion_subir_volumen():
-    estado["volumen"] = min(10, estado["volumen"] + 1)
-    estado["mensaje"] = f"Volumen: {estado['volumen']}"
-
-
-def accion_bajar_volumen():
-    estado["volumen"] = max(0, estado["volumen"] - 1)
-    estado["mensaje"] = f"Volumen: {estado['volumen']}"
-
-
-def accion_siguiente():
-    estado["mensaje"] = "Siguiente"
-
-
-def accion_anterior():
-    estado["mensaje"] = "Anterior"
-
-
-def accion_pausa():
-    estado["mensaje"] = "Pausa"
-
-
-def accion_continuar():
-    estado["mensaje"] = "Continuar"
-
-
-def accion_salir():
-    detener.set()
-
-
-ACCIONES = {
-    "encender": accion_encender,
-    "apagar": accion_apagar,
-    "subir_volumen": accion_subir_volumen,
-    "bajar_volumen": accion_bajar_volumen,
-    "siguiente": accion_siguiente,
-    "anterior": accion_anterior,
-    "pausa": accion_pausa,
-    "continuar": accion_continuar,
-    "salir": accion_salir,
+#encabezado {
+    background: #D9D9D9;
+    border-top-left-radius: 28px;
+    border-top-right-radius: 28px;
 }
-
-# --------------------------------------------------------------------------
-# 2) MAPEOS: frase hablada -> acción, y gesto -> acción
-#    Varias frases pueden llevar a la misma acción.
-#    Usa palabras SIN acento y en minúsculas, como las escribe el modelo de Vosk.
-# --------------------------------------------------------------------------
-COMANDOS_VOZ = {
-    "enciende la luz": "encender",
-    "encender luz": "encender",
-    "apaga la luz": "apagar",
-    "apagar luz": "apagar",
-    "sube el volumen": "subir_volumen",
-    "baja el volumen": "bajar_volumen",
-    "siguiente": "siguiente",
-    "anterior": "anterior",
-    "pausa": "pausa",
-    "continuar": "continuar",
-    "salir": "salir",
+#titulo {
+    font-size: 34px;
+    color: black;
+    padding-bottom: 6px;
+    border-bottom: 2px solid black;
 }
-
-# Nombres de gestos que entrega MediaPipe: Closed_Fist, Open_Palm, Pointing_Up,
-# Thumb_Down, Thumb_Up, Victory, ILoveYou.
-COMANDOS_GESTO = {
-    "Open_Palm": "pausa",
-    "Closed_Fist": "continuar",
-    "Thumb_Up": "subir_volumen",
-    "Thumb_Down": "bajar_volumen",
-    "Victory": "siguiente",
+#busqueda {
+    background: white;
+    color: black;
+    border: 1px solid black;
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-size: 18px;
 }
+#ayuda { font-size: 16px; color: black; }
 
-# Botones del panel: (texto, accion). OpenCV no dibuja acentos ni enes: evitalos.
-BOTONES_PANEL = [
-    ("Luz ON", "encender"),
-    ("Luz OFF", "apagar"),
-    ("Vol +", "subir_volumen"),
-    ("Vol -", "bajar_volumen"),
-    ("Anterior", "anterior"),
-    ("Siguiente", "siguiente"),
-    ("Pausa", "pausa"),
-    ("Salir", "salir"),
-]
+QScrollArea { background: transparent; border: none; }
+QScrollArea > QWidget > QWidget { background: transparent; }
+QScrollBar:vertical { background: transparent; width: 10px; margin: 4px; }
+QScrollBar::handle:vertical { background: #BDBDBD; border-radius: 4px; min-height: 30px; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 
-# --------------------------------------------------------------------------
-# 3) VOZ: hilo que escucha el micrófono con Vosk. El microfono escucha pero solo reacciona a la palabra clave
-# --------------------------------------------------------------------------
-eventos = queue.Queue()  # aquí llegan los eventos de voz y de gestos
+/* ---- Tarjetas de receta ---- */
+#tarjeta {
+    background: #D9D9D9;
+    border: 2px solid transparent;
+    border-radius: 16px;
+}
+#tarjeta[seleccionada="si"] { border: 2px solid #1EA7FD; }
+#tarjetaTitulo { font-size: 22px; color: black; }
+#tarjetaDetalle { font-size: 17px; color: black; }
+
+/* ---- Indicador de microfono ---- */
+#circulo {
+    background: #55A630;
+    border: 4px solid #CDCDCD;
+    border-radius: 38px;
+}
+#circulo[activo="si"] { background: #FF8C00; }
+#etiquetaVoz { color: white; font-size: 18px; }
+
+/* ---- Informacion de depuracion ---- */
+#hud {
+    color: white;
+    background: rgba(0, 0, 0, 110);
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-size: 16px;
+}
+"""
 
 
-def hilo_voz():
-    SetLogLevel(-1)  # silencia los mensajes internos de Vosk
-    modelo = Model(str(buscar_modelo_vosk()))
-
-    #Dos reconocedores con gramaticas distintas
-    # - rec_clave: solo conoce la palabra clave (modo espera, siempre activo)
-    # - rec_cmd:  solo conoce los comandos (modo activo, unos segundos)
-    #"[unk]" permite descartar cualquier otra cosa que se diga
-
-    rec_clave = KaldiRecognizer(
-        modelo, 16000, json.dumps([PALABRA_CLAVE, "[unk]"], ensure_ascii=False)
-    )
-    rec_cmd = KaldiRecognizer(
-        modelo, 16000, json.dumps(list(COMANDOS_VOZ) + ["[unk]"], ensure_ascii=False)
-    )
-
-    audio = queue.Queue()
-
-    def callback(datos, frames, tiempo, estado_audio):
-        audio.put(bytes(datos))
-
-    activo_hasta = 0.0
-
-    with sd.RawInputStream(
-        samplerate=16000, blocksize=4000, dtype="int16", channels=1, callback=callback
-    ):
-        while not detener.is_set():
-            try:
-                datos = audio.get(timeout=0.2)
-            except queue.Empty:
-                continue
-            ahora = time.monotonic()
-
-            if ahora < activo_hasta:
-                texto = json.loads(rec_cmd.Result()).get("text", "").strip()
-                if texto in COMANDOS_VOZ:
-                    eventos.put(("voz", COMANDOS_VOZ[texto], texto))
-                    activo_hasta = 0.0
-                    estado["voz"] = "espera"
-                    rec_clave.Reset()
-            else:
-                # MODO ESPERA: solo la palabra clave
-                if estado["voz"] == "activo":  # se acabo el tiempo sin comando
-                    estado["voz"] = "espera"
-                    rec_clave.Reset()
-
-                if rec_clave.AcceptWaveform(datos):
-                    texto = json.loads(rec_clave.Result()).get("text", "")
-                else:
-                    # El resultado parcial permite reaccionar sin esperar el silencio
-                    texto = json.loads(rec_clave.PartialResult()).get("partial", "")
-
-                if PALABRA_CLAVE in texto.split():
-                    rec_clave.Reset()
-                    rec_cmd.Reset()
-                    activo_hasta = ahora + SEGUNDOS_ESCUCHA
-                    estado["activo_hasta"] = activo_hasta
-                    estado["voz"] = "activo"
+def repintar(widget):
+    """Obliga a Qt a volver a aplicar el estilo despues de cambiar una propiedad."""
+    widget.style().unpolish(widget)
+    widget.style().polish(widget)
+    widget.update()
 
 
 # --------------------------------------------------------------------------
-# 4) INTERFAZ: pantalla completa, indicador de microfono y panel de botones
+# Widgets
 # --------------------------------------------------------------------------
-ui = {"panel": False, "botones": []}  # "botones" se recalcula en cada cuadro
+class VideoWidget(QWidget):
+    """Dibuja la imagen de la camara cubriendo todo el widget (recorta lo que sobre)."""
 
+    def __init__(self, padre=None):
+        super().__init__(padre)
+        self._imagen = None
 
-def al_hacer_clic(evento, x, y, flags, param):
-    if evento != cv2.EVENT_LBUTTONDOWN:
-        return
-    for x1, y1, x2, y2, accion in ui["botones"]:
-        if x1 <= x <= x2 and y1 <= y <= y2:
-            if accion == "__panel__":
-                ui["panel"] = not ui["panel"]
-            else:
-                eventos.put(("boton", accion, accion))
+    def poner_imagen(self, imagen: QImage):
+        self._imagen = imagen
+        self.update()
+
+    def paintEvent(self, evento):
+        pintor = QPainter(self)
+        pintor.fillRect(self.rect(), QColor("#1E1E1E"))
+        if self._imagen is None:
             return
+        pintor.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        iw, ih = self._imagen.width(), self._imagen.height()
+        ancho, alto = self.width(), self.height()
+        escala = max(ancho / iw, alto / ih)
+        sw, sh = ancho / escala, alto / escala
+        origen = QRectF((iw - sw) / 2, (ih - sh) / 2, sw, sh)
+        pintor.drawImage(QRectF(0, 0, ancho, alto), self._imagen, origen)
 
 
-def ajustar_a_pantalla(frame, ancho, alto):
-    """Escala la imagen para cubrir toda la pantalla, recortando lo que sobre."""
-    h, w = frame.shape[:2]
-    escala = max(ancho / w, alto / h)
-    nuevo_w, nuevo_h = math.ceil(w * escala), math.ceil(h * escala)
-    redimensionada = cv2.resize(frame, (nuevo_w, nuevo_h))
-    x0, y0 = (nuevo_w - ancho) // 2, (nuevo_h - alto) // 2
-    return redimensionada[y0:y0 + alto, x0:x0 + ancho]
+class TarjetaReceta(QFrame):
+    def __init__(self, numero: int, receta: dict):
+        super().__init__()
+        self.setObjectName("tarjeta")
+        self.receta = receta
+        self.setProperty("seleccionada", "no")
+
+        capa = QVBoxLayout(self)
+        capa.setContentsMargins(16, 12, 16, 12)
+        capa.setSpacing(6)
+
+        titulo = QLabel(f"Receta {numero}: {receta['nombre']}")
+        titulo.setObjectName("tarjetaTitulo")
+        detalle = QLabel(f"Dificultad: {receta['dificultad']}      Tiempo: {receta['tiempo']}")
+        detalle.setObjectName("tarjetaDetalle")
+        capa.addWidget(titulo)
+        capa.addWidget(detalle)
+
+    def seleccionar(self, si: bool):
+        self.setProperty("seleccionada", "si" if si else "no")
+        repintar(self)
 
 
-def rect_translucido(lienzo, x1, y1, x2, y2, color, alfa):
-    capa = lienzo.copy()
-    cv2.rectangle(capa, (x1, y1), (x2, y2), color, -1)
-    cv2.addWeighted(capa, alfa, lienzo, 1 - alfa, 0, lienzo)
+class PanelRecetas(QFrame):
+    def __init__(self, padre=None):
+        super().__init__(padre)
+        self.setObjectName("panel")
 
+        raiz = QVBoxLayout(self)
+        raiz.setContentsMargins(0, 0, 0, 0)
+        raiz.setSpacing(0)
 
-def texto_centrado(lienzo, texto, cx, cy, escala, color, grosor=2):
-    (tw, th), _ = cv2.getTextSize(texto, cv2.FONT_HERSHEY_SIMPLEX, escala, grosor)
-    cv2.putText(lienzo, texto, (cx - tw // 2, cy + th // 2),
-                cv2.FONT_HERSHEY_SIMPLEX, escala, color, grosor, cv2.LINE_AA)
+        # Encabezado gris: titulo, buscador y ayuda
+        encabezado = QFrame()
+        encabezado.setObjectName("encabezado")
+        capa_enc = QVBoxLayout(encabezado)
+        capa_enc.setContentsMargins(44, 30, 44, 18)
+        capa_enc.setSpacing(12)
 
+        self.titulo = QLabel("Recetas")
+        self.titulo.setObjectName("titulo")
+        self.busqueda = QLineEdit()
+        self.busqueda.setObjectName("busqueda")
+        self.busqueda.setPlaceholderText("Buscar recetas")
+        # Evita que el buscador capture el teclado al abrir la app
+        self.busqueda.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.ayuda = QLabel('Di: buscar receta para buscar. Di: "Ver receta" para iniciar la receta 1')
+        self.ayuda.setObjectName("ayuda")
 
-def dibujar_interfaz(lienzo, gesto_actual, ultimo_evento):
-    alto, ancho = lienzo.shape[:2]
-    k = alto / 720  # factor de escala segun la resolucion
-    ui["botones"] = []
+        capa_enc.addWidget(self.titulo)
+        capa_enc.addWidget(self.busqueda)
+        capa_enc.addWidget(self.ayuda)
+        raiz.addWidget(encabezado)
 
-    # --- Informacion arriba a la izquierda ---
-    rect_translucido(lienzo, 0, 0, int(520 * k), int(120 * k), NEGRO, 0.45)
-    for i, linea in enumerate([
-        f"Gesto: {gesto_actual}",
-        f"Estado: {estado['mensaje']}",
-        f"Ultimo: {ultimo_evento}",
-    ]):
-        cv2.putText(lienzo, linea, (int(15 * k), int((35 + 35 * i) * k)),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.8 * k, BLANCO, 2, cv2.LINE_AA)
+        # Lista de tarjetas con desplazamiento
+        contenedor = QWidget()
+        capa_lista = QVBoxLayout(contenedor)
+        capa_lista.setContentsMargins(44, 24, 44, 24)
+        capa_lista.setSpacing(20)
 
-    # --- Franja inferior ---
-    rect_translucido(lienzo, 0, alto - int(190 * k), ancho, alto, NEGRO, 0.35)
+        self.tarjetas = []
+        for i, receta in enumerate(RECETAS, start=1):
+            tarjeta = TarjetaReceta(i, receta)
+            self.tarjetas.append(tarjeta)
+            capa_lista.addWidget(tarjeta)
+        capa_lista.addStretch()
 
-    # Indicador de microfono (circulo)
-    cx, cy, radio = ancho // 2, alto - int(115 * k), int(38 * k)
-    activo = estado["voz"] == "activo"
-    cv2.circle(lienzo, (cx, cy), radio, NARANJA if activo else VERDE, -1, cv2.LINE_AA)
-    cv2.circle(lienzo, (cx, cy), radio + 3, GRIS_CLARO, max(2, int(4 * k)), cv2.LINE_AA)
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setWidget(contenedor)
+        raiz.addWidget(area)
 
-    if activo:
-        restante = max(0.0, estado["activo_hasta"] - time.monotonic())
-        etiqueta = f"Escuchando comando... {restante:.0f}s"
-    else:
-        etiqueta = f'Di "{PALABRA_CLAVE}"'
-    texto_centrado(lienzo, etiqueta, cx, cy + radio + int(22 * k), 0.6 * k, BLANCO)
+        self.seleccionada = 0
+        self.tarjetas[0].seleccionar(True)
+        self.busqueda.textChanged.connect(self.filtrar)
 
-    # Boton de flecha (abre/cierra el panel)
-    bx1, by1 = cx - int(26 * k), alto - int(32 * k)
-    bx2, by2 = cx + int(26 * k), alto - int(10 * k)
-    cv2.rectangle(lienzo, (bx1, by1), (bx2, by2), GRIS_CLARO, -1)
-    mx = cx
-    arriba, abajo = (mx, by1 + int(4 * k)), (mx, by2 - int(4 * k))
-    if ui["panel"]:
-        cv2.arrowedLine(lienzo, arriba, abajo, NEGRO, 2, tipLength=0.5)
-    else:
-        cv2.arrowedLine(lienzo, abajo, arriba, NEGRO, 2, tipLength=0.5)
-    ui["botones"].append((bx1, by1, bx2, by2, "__panel__"))
+    def filtrar(self, texto: str):
+        texto = texto.strip().lower()
+        for tarjeta in self.tarjetas:
+            tarjeta.setVisible(texto in tarjeta.receta["nombre"].lower())
 
-    # --- Panel de botones ---
-    if ui["panel"]:
-        n = len(BOTONES_PANEL)
-        hueco = int(10 * k)
-        bw = min(int(130 * k), (ancho - 40 - hueco * (n - 1)) // n)
-        bh = int(52 * k)
-        total = n * bw + (n - 1) * hueco
-        x = (ancho - total) // 2
-        y1 = cy - radio - bh - int(25 * k)
-
-        rect_translucido(lienzo, x - hueco, y1 - hueco, x + total + hueco,
-                         y1 + bh + hueco, NEGRO, 0.55)
-        for texto, accion in BOTONES_PANEL:
-            cv2.rectangle(lienzo, (x, y1), (x + bw, y1 + bh), GRIS_CLARO, -1)
-            texto_centrado(lienzo, texto, x + bw // 2, y1 + bh // 2, 0.6 * k, NEGRO)
-            ui["botones"].append((x, y1, x + bw, y1 + bh, accion))
-            x += bw + hueco
+    def poner_escuchando(self, escuchando: bool):
+        self.titulo.setText("Escuchando instrucciones ^-^" if escuchando else "Recetas")
 
 
 # --------------------------------------------------------------------------
-# 5) GESTOS + CICLO PRINCIPAL (hilo principal)
+# Hilos: gestos y voz
 # --------------------------------------------------------------------------
-def crear_reconocedor_gestos():
-    opciones = vision.GestureRecognizerOptions(
-        base_options=mp_python.BaseOptions(model_asset_path=str(MODELO_GESTOS)),
-        running_mode=vision.RunningMode.VIDEO,
-        num_hands=1,
-    )
-    return vision.GestureRecognizer.create_from_options(opciones)
+class HiloGestos(QThread):
+    frame = pyqtSignal(QImage)
+    gesto_actual = pyqtSignal(str)       # cambia cuando cambia el gesto visto
+    gesto_confirmado = pyqtSignal(str)   # se mantuvo varios cuadros seguidos
+    error = pyqtSignal(str)
+
+    def run(self):
+        camara = cv2.VideoCapture(0, cv2.CAP_DSHOW)  # CAP_DSHOW acelera el inicio en Windows
+        if not camara.isOpened():
+            self.error.emit("No se pudo abrir la camara")
+            return
+        camara.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+        camara.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+
+        opciones = vision.GestureRecognizerOptions(
+            base_options=mp_python.BaseOptions(model_asset_path=str(MODELO_GESTOS)),
+            running_mode=vision.RunningMode.VIDEO,
+            num_hands=1,
+        )
+
+        inicio = time.monotonic()
+        previo, contador = "None", 0
+        ultimo_disparo = {}
+
+        try:
+            with vision.GestureRecognizer.create_from_options(opciones) as reconocedor:
+                while not self.isInterruptionRequested():
+                    ok, imagen_bgr = camara.read()
+                    if not ok:
+                        break
+                    imagen_bgr = cv2.flip(imagen_bgr, 1)  # efecto espejo
+                    rgb = cv2.cvtColor(imagen_bgr, cv2.COLOR_BGR2RGB)
+
+                    imagen_mp = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+                    marca_ms = int((time.monotonic() - inicio) * 1000)  # debe ir creciendo
+                    resultado = reconocedor.recognize_for_video(imagen_mp, marca_ms)
+
+                    gesto = "None"
+                    if resultado.gestures:
+                        categoria = resultado.gestures[0][0]
+                        if categoria.score >= CONFIANZA_MINIMA:
+                            gesto = categoria.category_name
+                        alto, ancho = rgb.shape[:2]
+                        for punto in resultado.hand_landmarks[0]:
+                            cv2.circle(rgb, (int(punto.x * ancho), int(punto.y * alto)),
+                                       4, (0, 255, 0), -1)
+
+                    # Confirmacion: el gesto debe mantenerse varios cuadros seguidos
+                    if gesto == previo:
+                        contador += 1
+                    else:
+                        previo, contador = gesto, 1
+                        self.gesto_actual.emit(gesto)
+
+                    if contador == FRAMES_CONFIRMACION and gesto != "None":
+                        ahora = time.monotonic()
+                        if ahora - ultimo_disparo.get(gesto, 0) > ENFRIAMIENTO:
+                            ultimo_disparo[gesto] = ahora
+                            self.gesto_confirmado.emit(gesto)
+
+                    alto, ancho = rgb.shape[:2]
+                    qimagen = QImage(rgb.data, ancho, alto, rgb.strides[0],
+                                     QImage.Format.Format_RGB888).copy()
+                    self.frame.emit(qimagen)
+        except Exception as e:  # noqa: BLE001
+            self.error.emit(f"Error en gestos: {e}")
+        finally:
+            camara.release()
+
+
+class HiloVoz(QThread):
+    estado = pyqtSignal(str)          # "espera" o "activo"
+    comando = pyqtSignal(str, str)    # (accion, frase)
+    error = pyqtSignal(str)
+
+    def run(self):
+        try:
+            SetLogLevel(-1)  # silencia los mensajes internos de Vosk
+            modelo = Model(str(buscar_modelo_vosk()))
+
+            # Dos reconocedores con gramaticas distintas:
+            #   rec_clave: solo conoce la palabra clave (modo espera, siempre activo)
+            #   rec_cmd:   solo conoce los comandos (modo activo, unos segundos)
+            rec_clave = KaldiRecognizer(
+                modelo, 16000, json.dumps([PALABRA_CLAVE, "[unk]"], ensure_ascii=False)
+            )
+            rec_cmd = KaldiRecognizer(
+                modelo, 16000, json.dumps(list(COMANDOS_VOZ) + ["[unk]"], ensure_ascii=False)
+            )
+
+            audio = queue.Queue()
+
+            def callback(datos, frames, tiempo, estado_audio):
+                audio.put(bytes(datos))
+
+            activo = False
+            activo_hasta = 0.0
+
+            with sd.RawInputStream(
+                samplerate=16000, blocksize=4000, dtype="int16", channels=1, callback=callback
+            ):
+                while not self.isInterruptionRequested():
+                    try:
+                        datos = audio.get(timeout=0.2)
+                    except queue.Empty:
+                        continue
+                    ahora = time.monotonic()
+
+                    if ahora < activo_hasta:
+                        # MODO ACTIVO: buscar un comando
+                        if rec_cmd.AcceptWaveform(datos):
+                            texto = json.loads(rec_cmd.Result()).get("text", "").strip()
+                            if texto in COMANDOS_VOZ:
+                                self.comando.emit(COMANDOS_VOZ[texto], texto)
+                                activo, activo_hasta = False, 0.0
+                                self.estado.emit("espera")
+                                rec_clave.Reset()
+                    else:
+                        # MODO ESPERA: solo la palabra clave
+                        if activo:  # se acabo el tiempo sin comando
+                            activo = False
+                            self.estado.emit("espera")
+                            rec_clave.Reset()
+
+                        if rec_clave.AcceptWaveform(datos):
+                            texto = json.loads(rec_clave.Result()).get("text", "")
+                        else:
+                            # El resultado parcial reacciona sin esperar el silencio
+                            texto = json.loads(rec_clave.PartialResult()).get("partial", "")
+
+                        if PALABRA_CLAVE in texto.split():
+                            rec_clave.Reset()
+                            rec_cmd.Reset()
+                            activo, activo_hasta = True, ahora + SEGUNDOS_ESCUCHA
+                            self.estado.emit("activo")
+        except Exception as e:  # noqa: BLE001
+            self.error.emit(f"Error en voz: {e}")
+
+
+# --------------------------------------------------------------------------
+# Ventana principal
+# --------------------------------------------------------------------------
+class Ventana(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Recetas por gestos y voz")
+
+        # Orden de creacion = orden de apilamiento (el panel queda encima de todo)
+        self.video = VideoWidget(self)
+
+        self.hud = QLabel("Gesto: None\nÚltimo: -", self)
+        self.hud.setObjectName("hud")
+
+        self.circulo = QFrame(self)
+        self.circulo.setObjectName("circulo")
+        self.circulo.setFixedSize(76, 76)
+        self.circulo.setProperty("activo", "no")
+
+        self.etiqueta_voz = QLabel(f'Di "{PALABRA_CLAVE}"', self)
+        self.etiqueta_voz.setObjectName("etiquetaVoz")
+        self.etiqueta_voz.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        self.panel = PanelRecetas(self)
+
+        # Animacion de desplazamiento del panel
+        self.abierto = False
+        self.animacion = QPropertyAnimation(self.panel, b"pos", self)
+        self.animacion.setDuration(DURACION_ANIMACION_MS)
+
+        # Hilos
+        self.hilo_gestos = HiloGestos()
+        self.hilo_gestos.frame.connect(self.video.poner_imagen)
+        self.hilo_gestos.gesto_actual.connect(self.al_gesto_actual)
+        self.hilo_gestos.gesto_confirmado.connect(self.al_gesto_confirmado)
+        self.hilo_gestos.error.connect(self.al_error)
+
+        self.hilo_voz = HiloVoz()
+        self.hilo_voz.estado.connect(self.al_estado_voz)
+        self.hilo_voz.comando.connect(self.al_comando_voz)
+        self.hilo_voz.error.connect(self.al_error)
+
+        self._gesto_texto = "None"
+        self._ultimo = "-"
+
+        self.hilo_gestos.start()
+        self.hilo_voz.start()
+
+    # ---- Posicion y animacion del panel ----
+    def _x_panel(self):
+        return (self.width() - self.panel.width()) // 2
+
+    def _y_panel(self, abierto: bool):
+        return self.height() - self.panel.height() if abierto else self.height()
+
+    def _mover_panel(self, abrir: bool):
+        if abrir == self.abierto:
+            return
+        self.abierto = abrir
+        self.animacion.stop()
+        self.animacion.setStartValue(self.panel.pos())
+        self.animacion.setEndValue(QPoint(self._x_panel(), self._y_panel(abrir)))
+        self.animacion.setEasingCurve(
+            QEasingCurve.Type.OutCubic if abrir else QEasingCurve.Type.InCubic
+        )
+        self.animacion.start()
+
+    def resizeEvent(self, evento):
+        super().resizeEvent(evento)
+        ancho, alto = self.width(), self.height()
+        self.video.setGeometry(0, 0, ancho, alto)
+        self.panel.resize(int(ancho * ANCHO_PANEL), int(alto * ALTO_PANEL))
+        if self.animacion.state() != QPropertyAnimation.State.Running:
+            self.panel.move(self._x_panel(), self._y_panel(self.abierto))
+        self.circulo.move((ancho - self.circulo.width()) // 2, alto - 150)
+        self.etiqueta_voz.setGeometry(0, alto - 62, ancho, 30)
+        self.hud.move(20, 20)
+        self.hud.adjustSize()
+
+    # ---- Eventos ----
+    def ejecutar(self, accion: str, origen: str, detalle: str):
+        if accion == "abrir_menu":
+            self._mover_panel(True)
+        elif accion == "cerrar_menu":
+            self._mover_panel(False)
+        elif accion == "salir":
+            self.close()
+        self._ultimo = f"{origen}: {detalle}"
+        self._actualizar_hud()
+
+    def _actualizar_hud(self):
+        self.hud.setText(f"Gesto: {self._gesto_texto}\nÚltimo: {self._ultimo}")
+        self.hud.adjustSize()
+
+    def al_gesto_actual(self, gesto: str):
+        self._gesto_texto = gesto
+        self._actualizar_hud()
+
+    def al_gesto_confirmado(self, gesto: str):
+        accion = GESTO_A_ACCION.get(gesto)
+        if accion:
+            self.ejecutar(accion, "gesto", gesto)
+
+    def al_comando_voz(self, accion: str, frase: str):
+        self.ejecutar(accion, "voz", frase)
+
+    def al_estado_voz(self, estado: str):
+        activo = estado == "activo"
+        self.circulo.setProperty("activo", "si" if activo else "no")
+        repintar(self.circulo)
+        self.etiqueta_voz.setText("Escuchando comando..." if activo else f'Di "{PALABRA_CLAVE}"')
+        self.panel.poner_escuchando(activo)
+
+    def al_error(self, mensaje: str):
+        print(mensaje)
+        self._ultimo = mensaje
+        self._actualizar_hud()
+
+    def keyPressEvent(self, evento):
+        if evento.key() in (Qt.Key.Key_Q, Qt.Key.Key_Escape):
+            self.close()
+        elif evento.key() == Qt.Key.Key_M:  # atajo de pruebas
+            self._mover_panel(not self.abierto)
+        else:
+            super().keyPressEvent(evento)
+
+    def closeEvent(self, evento):
+        for hilo in (self.hilo_gestos, self.hilo_voz):
+            hilo.requestInterruption()
+        for hilo in (self.hilo_gestos, self.hilo_voz):
+            hilo.wait(3000)
+        super().closeEvent(evento)
 
 
 def main():
-    ancho_p, alto_p = tamano_pantalla()
-
-    threading.Thread(target=hilo_voz, daemon=True).start()
-
-    camara = cv2.VideoCapture(0, cv2.CAP_DSHOW)  # CAP_DSHOW acelera el inicio en Windows
-    if not camara.isOpened():
-        raise RuntimeError("No se pudo abrir la camara")
-    camara.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
-    camara.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
-
-    cv2.namedWindow(VENTANA, cv2.WINDOW_NORMAL)
-    cv2.setWindowProperty(VENTANA, cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
-    cv2.setMouseCallback(VENTANA, al_hacer_clic)
-
-    inicio = time.monotonic()
-    gesto_previo, contador = "None", 0
-    ultimo_disparo = {}
-    ultimo_evento = "-"
-
-    with crear_reconocedor_gestos() as reconocedor:
-        while not detener.is_set():
-            ok, frame = camara.read()
-            if not ok:
-                break
-            frame = cv2.flip(frame, 1)  # efecto espejo
-
-            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            imagen = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
-            marca_ms = int((time.monotonic() - inicio) * 1000)  # debe ir creciendo
-            resultado = reconocedor.recognize_for_video(imagen, marca_ms)
-
-            gesto_actual = "None"
-            if resultado.gestures:
-                categoria = resultado.gestures[0][0]
-                if categoria.score >= CONFIANZA_MINIMA:
-                    gesto_actual = categoria.category_name
-                # Puntos de la mano, dibujados sobre la imagen original
-                alto_f, ancho_f = frame.shape[:2]
-                for punto in resultado.hand_landmarks[0]:
-                    cv2.circle(frame, (int(punto.x * ancho_f), int(punto.y * alto_f)),
-                               4, (0, 255, 0), -1)
-
-            # Confirmacion: el gesto debe mantenerse varios cuadros seguidos
-            if gesto_actual == gesto_previo:
-                contador += 1
-            else:
-                gesto_previo, contador = gesto_actual, 1
-
-            if contador == FRAMES_CONFIRMACION and gesto_actual in COMANDOS_GESTO:
-                ahora = time.monotonic()
-                if ahora - ultimo_disparo.get(gesto_actual, 0) > ENFRIAMIENTO:
-                    ultimo_disparo[gesto_actual] = ahora
-                    eventos.put(("gesto", COMANDOS_GESTO[gesto_actual], gesto_actual))
-
-            # Procesar eventos pendientes (voz, gestos y botones)
-            while not eventos.empty():
-                origen, accion, detalle = eventos.get()
-                ACCIONES[accion]()
-                ultimo_evento = f"{origen}: {detalle}"
-                print(f"[{origen}] {detalle} -> {accion}")
-
-            # Imagen a pantalla completa + interfaz encima
-            lienzo = ajustar_a_pantalla(frame, ancho_p, alto_p)
-            dibujar_interfaz(lienzo, gesto_actual, ultimo_evento)
-            cv2.imshow(VENTANA, lienzo)
-
-            tecla = cv2.waitKey(1) & 0xFF
-            if tecla in (ord("q"), 27):  # q o ESC
-                detener.set()
-
-    camara.release()
-    cv2.destroyAllWindows()
+    app = QApplication(sys.argv)
+    app.setStyleSheet(ESTILO)
+    ventana = Ventana()
+    ventana.showFullScreen()
+    sys.exit(app.exec())
 
 
 if __name__ == "__main__":
