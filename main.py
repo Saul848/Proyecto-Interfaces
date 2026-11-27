@@ -11,7 +11,9 @@ Estructura de carpetas esperada (igual que main.py):
 Uso:
     - Gesto "Pointing_Up" (dedo indice hacia arriba): el menu sube con animacion.
     - Gesto "Thumb_Down" (pulgar hacia abajo): el menu baja.
-    - Voz: di la PALABRA_CLAVE y luego "abrir recetas" o "cerrar recetas".
+    - Gesto "Victory" (V con dos dedos): receta siguiente. "Thumb_Up" (pulgar arriba): anterior.
+    - Voz: di la PALABRA_CLAVE y luego "abrir recetas", "cerrar recetas",
+      "siguiente receta" o "anterior receta".
     - Teclado (para pruebas): M abre/cierra el menu; Q o ESC salen.
 """
 
@@ -47,6 +49,8 @@ from PyQt6.QtWidgets import (
 )
 from vosk import KaldiRecognizer, Model, SetLogLevel
 
+from recetas import RECETAS
+
 # --------------------------------------------------------------------------
 # Configuracion
 # --------------------------------------------------------------------------
@@ -69,6 +73,8 @@ ALTO_PANEL = 0.62             # fraccion del alto de la pantalla
 GESTO_A_ACCION = {
     "Pointing_Up": "abrir_menu",
     "Thumb_Down": "cerrar_menu",
+    "Victory": "siguiente",
+    "Thumb_Up": "anterior",
 }
 
 # Frase hablada -> accion. Evito palabras con acento porque no estoy seguro
@@ -78,14 +84,10 @@ COMANDOS_VOZ = {
     "mostrar recetas": "abrir_menu",
     "cerrar recetas": "cerrar_menu",
     "ocultar recetas": "cerrar_menu",
+    "siguiente receta": "siguiente",
+    "anterior receta": "anterior",
     "salir": "salir",
 }
-
-RECETAS = [
-    {"nombre": "Chilaquiles verdes", "dificultad": "Fácil", "tiempo": "30 minutos"},
-    {"nombre": "Chilaquiles verdes suizos", "dificultad": "Fácil", "tiempo": "30 minutos"},
-    {"nombre": "Chilaquiles verdes con rojo", "dificultad": "Fácil", "tiempo": "30 minutos"},
-]
 
 
 def buscar_modelo_vosk() -> Path:
@@ -267,10 +269,10 @@ class PanelRecetas(QFrame):
             capa_lista.addWidget(tarjeta)
         capa_lista.addStretch()
 
-        area = QScrollArea()
-        area.setWidgetResizable(True)
-        area.setWidget(contenedor)
-        raiz.addWidget(area)
+        self.area = QScrollArea()
+        self.area.setWidgetResizable(True)
+        self.area.setWidget(contenedor)
+        raiz.addWidget(self.area)
 
         self.seleccionada = 0
         self.tarjetas[0].seleccionar(True)
@@ -280,6 +282,33 @@ class PanelRecetas(QFrame):
         texto = texto.strip().lower()
         for tarjeta in self.tarjetas:
             tarjeta.setVisible(texto in tarjeta.receta["nombre"].lower())
+        # Si la tarjeta seleccionada quedo oculta, selecciona la primera visible
+        if self.tarjetas[self.seleccionada].isHidden():
+            visibles = self._indices_visibles()
+            if visibles:
+                self.seleccionar(visibles[0])
+
+    def _indices_visibles(self):
+        return [i for i, t in enumerate(self.tarjetas) if not t.isHidden()]
+
+    def seleccionar(self, indice: int):
+        """Resalta la tarjeta con borde azul y la desplaza hasta que quede visible."""
+        self.tarjetas[self.seleccionada].seleccionar(False)
+        self.seleccionada = indice
+        tarjeta = self.tarjetas[indice]
+        tarjeta.seleccionar(True)
+        self.area.ensureWidgetVisible(tarjeta, 0, 20)
+
+    def mover_seleccion(self, paso: int):
+        """paso = +1 siguiente, -1 anterior. Da la vuelta al llegar al final de la lista."""
+        visibles = self._indices_visibles()
+        if not visibles:
+            return
+        if self.seleccionada in visibles:
+            posicion = (visibles.index(self.seleccionada) + paso) % len(visibles)
+        else:
+            posicion = 0
+        self.seleccionar(visibles[posicion])
 
     def poner_escuchando(self, escuchando: bool):
         self.titulo.setText("Escuchando instrucciones ^-^" if escuchando else "Recetas")
@@ -512,6 +541,10 @@ class Ventana(QWidget):
             self._mover_panel(True)
         elif accion == "cerrar_menu":
             self._mover_panel(False)
+        elif accion == "siguiente" and self.abierto:
+            self.panel.mover_seleccion(+1)
+        elif accion == "anterior" and self.abierto:
+            self.panel.mover_seleccion(-1)
         elif accion == "salir":
             self.close()
         self._ultimo = f"{origen}: {detalle}"
