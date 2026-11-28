@@ -4,19 +4,32 @@ interfaz hecha con PyQt6 a pantalla completa.
 
 Estructura de carpetas esperada (igual que main.py):
     app_qt.py
+    recetas.py
     models/
         gesture_recognizer.task
         vosk-model-small-es-...   (cualquier carpeta que empiece con "vosk-model")
 
-Uso:
-    - Gesto "Pointing_Up" (dedo indice hacia arriba): el menu sube con animacion.
-    - Gesto "Thumb_Down" (pulgar hacia abajo): el menu baja.
-    - Gesto "Victory" (V con dos dedos): receta siguiente. "Thumb_Up" (pulgar arriba): anterior.
-    - Voz: di la PALABRA_CLAVE y luego "abrir recetas", "cerrar recetas",
-      "siguiente receta" o "anterior receta".
-    - Teclado (para pruebas): M abre/cierra el menu; Q o ESC salen.
+Gestos:
+    Victory      (V con dos dedos)     : abre el menu
+    Thumb_Down   (pulgar abajo)        : cierra el menu
+    Pointing_Up  (dedo indice arriba)  : receta siguiente / paso siguiente
+    Thumb_Up     (pulgar arriba)       : receta anterior / paso anterior
+    Open_Palm    (palma abierta)       : aceptar (en la lista abre la receta; en la receta la comienza)
+    ILoveYou     (mano "te quiero")    : volver a la lista
+    Closed_Fist  (puno cerrado)        : detener la lectura en voz alta
+
+Voz (di primero la PALABRA_CLAVE):
+    "abrir recetas", "cerrar recetas", "siguiente receta", "anterior receta",
+    "ver receta", "comenzar receta", "siguiente paso", "anterior paso",
+    "volver a la lista", "leer ingredientes", "leer materiales", "leer paso",
+    "detener lectura", "salir"
+
+Teclado (para pruebas):
+    M abre/cierra el menu, flechas arriba/abajo navegan, Enter acepta,
+    Retroceso vuelve a la lista, Q o ESC salen.
 """
 
+import html
 import json
 import queue
 import sys
@@ -41,14 +54,18 @@ from PyQt6.QtGui import QColor, QImage, QPainter
 from PyQt6.QtWidgets import (
     QApplication,
     QFrame,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
+    QPushButton,
     QScrollArea,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 from vosk import KaldiRecognizer, Model, SetLogLevel
 
+from narrador import Narrador
 from recetas import RECETAS
 
 # --------------------------------------------------------------------------
@@ -59,22 +76,27 @@ MODELOS = BASE / "models"
 MODELO_GESTOS = MODELOS / "gesture_recognizer.task"
 
 PALABRA_CLAVE = "asistente"
-SEGUNDOS_ESCUCHA = 7
+SEGUNDOS_ESCUCHA = 5
 
 FRAMES_CONFIRMACION = 8       # cuadros seguidos para confirmar un gesto
 ENFRIAMIENTO = 1.5            # segundos minimos entre dos disparos del mismo gesto
-CONFIANZA_MINIMA = 0.6
+CONFIANZA_MINIMA = 0.5
 
 DURACION_ANIMACION_MS = 450   # duracion de la animacion del menu
 ANCHO_PANEL = 0.85            # fraccion del ancho de la pantalla
 ALTO_PANEL = 0.62             # fraccion del alto de la pantalla
 
+# Si es True, al comenzar la receta y al cambiar de paso se lee el paso en voz alta
+LEER_PASOS_AUTOMATICO = True
+
 # Gesto -> accion (Closed_Fist, Open_Palm, Pointing_Up, Thumb_Down, Thumb_Up, Victory, ILoveYou)
 GESTO_A_ACCION = {
-    "Pointing_Up": "abrir_menu",
+    "Victory": "abrir_menu",
     "Thumb_Down": "cerrar_menu",
-    "Victory": "siguiente",
+    "Pointing_Up": "siguiente",
     "Thumb_Up": "anterior",
+    "Open_Palm": "aceptar",
+    "ILoveYou": "volver",
 }
 
 # Frase hablada -> accion. Evito palabras con acento porque no estoy seguro
@@ -86,6 +108,17 @@ COMANDOS_VOZ = {
     "ocultar recetas": "cerrar_menu",
     "siguiente receta": "siguiente",
     "anterior receta": "anterior",
+    "siguiente paso": "siguiente",
+    "anterior paso": "anterior",
+    "ver receta": "ver_receta",
+    "comenzar receta": "comenzar_receta",
+    "volver a la lista": "volver",
+    "regresar a la lista": "volver",
+    "leer ingredientes": "leer_ingredientes",
+    "leer materiales": "leer_materiales",
+    "leer paso": "leer_paso",
+    "detener lectura": "detener_lectura",
+    "silencio": "detener_lectura",
     "salir": "salir",
 }
 
@@ -137,7 +170,7 @@ QScrollBar:vertical { background: transparent; width: 10px; margin: 4px; }
 QScrollBar::handle:vertical { background: #BDBDBD; border-radius: 4px; min-height: 30px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 
-/* ---- Tarjetas de receta ---- */
+/* ---- Tarjetas de la lista ---- */
 #tarjeta {
     background: #D9D9D9;
     border: 2px solid transparent;
@@ -146,6 +179,33 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 #tarjeta[seleccionada="si"] { border: 2px solid #1EA7FD; }
 #tarjetaTitulo { font-size: 22px; color: black; }
 #tarjetaDetalle { font-size: 17px; color: black; }
+
+/* ---- Pantalla interior de la receta ---- */
+#nombreReceta { font-size: 24px; color: black; }
+#botonComenzar, #botonVolver {
+    color: black;
+    border: none;
+    border-radius: 17px;
+    padding: 8px 26px;
+    font-size: 16px;
+}
+#botonComenzar { background: #3DDC00; }
+#botonComenzar:hover { background: #34BF00; }
+#botonVolver { background: #D9D9D9; }
+#botonVolver:hover { background: #C6C6C6; }
+
+#bloque { background: #D9D9D9; border-radius: 16px; }
+#bloqueTitulo { font-size: 22px; color: black; }
+#bloqueLista { font-size: 17px; color: black; }
+
+#pasoEtiqueta { font-size: 21px; color: black; }
+#tarjetaPaso {
+    background: #D9D9D9;
+    border: 2px solid transparent;
+    border-radius: 16px;
+}
+#tarjetaPaso[actual="si"] { border: 2px solid #1EA7FD; }
+#pasoTexto { font-size: 18px; color: black; }
 
 /* ---- Indicador de microfono ---- */
 #circulo {
@@ -203,6 +263,8 @@ class VideoWidget(QWidget):
 
 
 class TarjetaReceta(QFrame):
+    """Tarjeta de la lista: nombre, dificultad y tiempo."""
+
     def __init__(self, numero: int, receta: dict):
         super().__init__()
         self.setObjectName("tarjeta")
@@ -225,16 +287,150 @@ class TarjetaReceta(QFrame):
         repintar(self)
 
 
-class PanelRecetas(QFrame):
-    def __init__(self, padre=None):
-        super().__init__(padre)
-        self.setObjectName("panel")
+class TarjetaPaso(QFrame):
+    """Tarjeta con el texto de un paso. El paso actual se resalta con borde azul."""
+
+    def __init__(self, texto: str):
+        super().__init__()
+        self.setObjectName("tarjetaPaso")
+        self.setProperty("actual", "no")
+
+        capa = QVBoxLayout(self)
+        capa.setContentsMargins(18, 14, 18, 14)
+        etiqueta = QLabel(texto)
+        etiqueta.setObjectName("pasoTexto")
+        etiqueta.setWordWrap(True)
+        capa.addWidget(etiqueta)
+
+    def marcar(self, si: bool):
+        self.setProperty("actual", "si" if si else "no")
+        repintar(self)
+
+
+class VistaReceta(QWidget):
+    """Pantalla interior de una receta: ingredientes, materiales y pasos."""
+
+    volver = pyqtSignal()
+    comenzar = pyqtSignal()
+
+    def __init__(self):
+        super().__init__()
+        self.pasos = []
 
         raiz = QVBoxLayout(self)
         raiz.setContentsMargins(0, 0, 0, 0)
         raiz.setSpacing(0)
 
-        # Encabezado gris: titulo, buscador y ayuda
+        # Fila fija: nombre de la receta y botones (siempre visibles al desplazarse)
+        fila = QHBoxLayout()
+        fila.setContentsMargins(44, 22, 44, 6)
+        fila.setSpacing(14)
+        self.nombre = QLabel("Receta")
+        self.nombre.setObjectName("nombreReceta")
+        self.boton_volver = QPushButton("←  Volver a la lista")
+        self.boton_volver.setObjectName("botonVolver")
+        self.boton_comenzar = QPushButton("Comenzar receta")
+        self.boton_comenzar.setObjectName("botonComenzar")
+        for boton in (self.boton_volver, self.boton_comenzar):
+            boton.setCursor(Qt.CursorShape.PointingHandCursor)
+            boton.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # no roba el teclado
+        self.boton_volver.clicked.connect(self.volver)
+        self.boton_comenzar.clicked.connect(self.comenzar)
+        fila.addWidget(self.nombre)
+        fila.addStretch()
+        fila.addWidget(self.boton_volver)
+        fila.addWidget(self.boton_comenzar)
+        raiz.addLayout(fila)
+
+        # Contenido con desplazamiento
+        self.area = QScrollArea()
+        self.area.setWidgetResizable(True)
+        raiz.addWidget(self.area)
+
+    @staticmethod
+    def _bloque(titulo: str, elementos: list) -> QFrame:
+        marco = QFrame()
+        marco.setObjectName("bloque")
+        capa = QVBoxLayout(marco)
+        capa.setContentsMargins(20, 16, 20, 16)
+        capa.setSpacing(8)
+
+        etiqueta = QLabel(titulo)
+        etiqueta.setObjectName("bloqueTitulo")
+
+        lista = QLabel()
+        lista.setObjectName("bloqueLista")
+        lista.setTextFormat(Qt.TextFormat.RichText)
+        lista.setWordWrap(True)
+        items = "".join(
+            f"<li style='margin-bottom:5px;'>{html.escape(texto)}</li>" for texto in elementos
+        )
+        lista.setText(f"<ul style='margin-left:0px; -qt-list-indent:1;'>{items}</ul>")
+
+        capa.addWidget(etiqueta)
+        capa.addWidget(lista)
+        capa.addStretch()
+        return marco
+
+    def cargar(self, receta: dict):
+        self.nombre.setText(f"Receta: {receta['nombre']}")
+        self.boton_comenzar.setText("Comenzar receta")
+
+        contenido = QWidget()
+        capa = QVBoxLayout(contenido)
+        capa.setContentsMargins(44, 12, 44, 24)
+        capa.setSpacing(10)
+
+        columnas = QHBoxLayout()
+        columnas.setSpacing(28)
+        columnas.addWidget(self._bloque("Ingredientes:", receta["ingredientes"]), 1)
+        columnas.addWidget(self._bloque("Materiales:", receta["materiales"]), 1)
+        capa.addLayout(columnas)
+        capa.addSpacing(10)
+
+        self.pasos = []
+        for i, texto in enumerate(receta["pasos"], start=1):
+            etiqueta = QLabel(f"Paso {i}.-")
+            etiqueta.setObjectName("pasoEtiqueta")
+            tarjeta = TarjetaPaso(texto)
+            capa.addWidget(etiqueta)
+            capa.addWidget(tarjeta)
+            self.pasos.append(tarjeta)
+        capa.addStretch()
+
+        viejo = self.area.takeWidget()
+        if viejo is not None:
+            viejo.deleteLater()
+        self.area.setWidget(contenido)
+        self.area.verticalScrollBar().setValue(0)
+
+    def marcar_paso(self, indice: int):
+        for i, tarjeta in enumerate(self.pasos):
+            tarjeta.marcar(i == indice)
+        if 0 <= indice < len(self.pasos):
+            self.area.ensureWidgetVisible(self.pasos[indice], 0, 40)
+
+
+class PanelRecetas(QFrame):
+    """Panel que sube desde abajo. Tiene dos vistas: la lista y el interior de una receta."""
+
+    def __init__(self, padre=None, narrador=None):
+        super().__init__(padre)
+        self.setObjectName("panel")
+
+        self.narrador = narrador
+        self.receta_actual = None
+        self._escuchando = False
+        self._vista = "lista"          # "lista" o "detalle"
+        self._titulo_base = "Recetas"
+        self.paso_actual = -1          # -1 = receta sin comenzar
+        self.seleccionada = 0
+
+        raiz = QVBoxLayout(self)
+        raiz.setContentsMargins(0, 0, 0, 0)
+        raiz.setSpacing(0)
+
+        # Encabezado gris: titulo, buscador y ayuda (compartido por las dos vistas)
         encabezado = QFrame()
         encabezado.setObjectName("encabezado")
         capa_enc = QVBoxLayout(encabezado)
@@ -248,7 +444,7 @@ class PanelRecetas(QFrame):
         self.busqueda.setPlaceholderText("Buscar recetas")
         # Evita que el buscador capture el teclado al abrir la app
         self.busqueda.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
-        self.ayuda = QLabel('Di: buscar receta para buscar. Di: "Ver receta" para iniciar la receta 1')
+        self.ayuda = QLabel()
         self.ayuda.setObjectName("ayuda")
 
         capa_enc.addWidget(self.titulo)
@@ -256,7 +452,11 @@ class PanelRecetas(QFrame):
         capa_enc.addWidget(self.ayuda)
         raiz.addWidget(encabezado)
 
-        # Lista de tarjetas con desplazamiento
+        # Pila de vistas
+        self.pila = QStackedWidget()
+        raiz.addWidget(self.pila)
+
+        # Vista 1: lista de tarjetas con desplazamiento
         contenedor = QWidget()
         capa_lista = QVBoxLayout(contenedor)
         capa_lista.setContentsMargins(44, 24, 44, 24)
@@ -272,13 +472,37 @@ class PanelRecetas(QFrame):
         self.area = QScrollArea()
         self.area.setWidgetResizable(True)
         self.area.setWidget(contenedor)
-        raiz.addWidget(self.area)
+        self.pila.addWidget(self.area)
 
-        self.seleccionada = 0
+        # Vista 2: interior de la receta
+        self.detalle = VistaReceta()
+        self.detalle.volver.connect(self.volver_lista)
+        self.detalle.comenzar.connect(self.comenzar_receta)
+        self.pila.addWidget(self.detalle)
+
         self.tarjetas[0].seleccionar(True)
+        self._poner_ayuda_lista()
         self.busqueda.textChanged.connect(self.filtrar)
 
+    # ---- Textos del encabezado ----
+    def _actualizar_titulo(self):
+        self.titulo.setText(
+            "Escuchando instrucciones ^-^" if self._escuchando else self._titulo_base
+        )
+
+    def _poner_ayuda_lista(self):
+        self.ayuda.setText(
+            f'Di: buscar receta para buscar. Di: "Ver receta" para abrir la receta {self.seleccionada + 1}'
+        )
+
+    def poner_escuchando(self, escuchando: bool):
+        self._escuchando = escuchando
+        self._actualizar_titulo()
+
+    # ---- Lista ----
     def filtrar(self, texto: str):
+        if self._vista == "detalle":
+            self.volver_lista()
         texto = texto.strip().lower()
         for tarjeta in self.tarjetas:
             tarjeta.setVisible(texto in tarjeta.receta["nombre"].lower())
@@ -298,6 +522,8 @@ class PanelRecetas(QFrame):
         tarjeta = self.tarjetas[indice]
         tarjeta.seleccionar(True)
         self.area.ensureWidgetVisible(tarjeta, 0, 20)
+        if self._vista == "lista":
+            self._poner_ayuda_lista()
 
     def mover_seleccion(self, paso: int):
         """paso = +1 siguiente, -1 anterior. Da la vuelta al llegar al final de la lista."""
@@ -310,8 +536,96 @@ class PanelRecetas(QFrame):
             posicion = 0
         self.seleccionar(visibles[posicion])
 
-    def poner_escuchando(self, escuchando: bool):
-        self.titulo.setText("Escuchando instrucciones ^-^" if escuchando else "Recetas")
+    # ---- Interior de la receta ----
+    def ver_receta(self):
+        """Abre el interior de la receta seleccionada."""
+        if self._vista != "lista" or self.tarjetas[self.seleccionada].isHidden():
+            return
+        self.paso_actual = -1
+        self.receta_actual = self.tarjetas[self.seleccionada].receta
+        self.detalle.cargar(self.receta_actual)
+        self.pila.setCurrentWidget(self.detalle)
+        self._vista = "detalle"
+        self._titulo_base = "Receta"
+        self.ayuda.setText(
+            f'Di: "leer ingredientes". Di: "Comenzar receta" para iniciar la receta {self.seleccionada + 1}'
+        )
+        self._actualizar_titulo()
+
+    def volver_lista(self):
+        if self._vista != "detalle":
+            return
+        self._detener_lectura()
+        self.pila.setCurrentWidget(self.area)
+        self._vista = "lista"
+        self.paso_actual = -1
+        self._titulo_base = "Recetas"
+        self._poner_ayuda_lista()
+        self._actualizar_titulo()
+        self.area.ensureWidgetVisible(self.tarjetas[self.seleccionada], 0, 20)
+
+    def comenzar_receta(self):
+        """Marca el paso 1 con borde azul. Si ya estaba en curso, la reinicia."""
+        if self._vista != "detalle":
+            return
+        self.paso_actual = 0
+        self.detalle.boton_comenzar.setText("Reiniciar receta")
+        self.detalle.marcar_paso(0)
+        self._leer_paso_automatico()
+
+    # ---- Acciones contextuales (gestos, voz y teclado) ----
+    def navegar(self, paso: int):
+        """Siguiente/anterior: recetas en la lista, pasos dentro de una receta."""
+        if self._vista == "lista":
+            self.mover_seleccion(paso)
+            return
+        if self.paso_actual < 0:  # receta sin comenzar: "siguiente" la comienza
+            if paso > 0:
+                self.comenzar_receta()
+            return
+        ultimo = len(self.detalle.pasos) - 1
+        nuevo = max(0, min(ultimo, self.paso_actual + paso))
+        cambio = nuevo != self.paso_actual
+        self.paso_actual = nuevo
+        self.detalle.marcar_paso(self.paso_actual)
+        if cambio:
+            self._leer_paso_automatico()
+
+    def aceptar(self):
+        if self._vista == "lista":
+            self.ver_receta()
+        elif self.paso_actual < 0:
+            self.comenzar_receta()
+
+    # ---- Lectura en voz alta ----
+    def _detener_lectura(self):
+        if self.narrador is not None:
+            self.narrador.detener()
+
+    def _texto_paso(self, indice: int) -> str:
+        return f"Paso {indice + 1}. {self.receta_actual['pasos'][indice]}"
+
+    def _leer_paso_automatico(self):
+        if LEER_PASOS_AUTOMATICO and self.narrador is not None and self.receta_actual:
+            self.narrador.leer(self._texto_paso(self.paso_actual))
+
+    def leer_ingredientes(self):
+        if self._vista == "detalle" and self.narrador is not None:
+            self.narrador.leer(["Ingredientes."] + self.receta_actual["ingredientes"])
+
+    def leer_materiales(self):
+        if self._vista == "detalle" and self.narrador is not None:
+            self.narrador.leer(["Materiales."] + self.receta_actual["materiales"])
+
+    def leer_paso(self):
+        """Lee el paso actual. Si la receta aun no comienza, la comienza."""
+        if self._vista != "detalle" or self.narrador is None:
+            return
+        if self.paso_actual < 0:
+            self.comenzar_receta()  # ya lee el paso 1 si LEER_PASOS_AUTOMATICO esta activo
+            if LEER_PASOS_AUTOMATICO:
+                return
+        self.narrador.leer(self._texto_paso(self.paso_actual))
 
 
 # --------------------------------------------------------------------------
@@ -479,12 +793,16 @@ class Ventana(QWidget):
         self.etiqueta_voz.setObjectName("etiquetaVoz")
         self.etiqueta_voz.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        self.panel = PanelRecetas(self)
+        self.narrador = Narrador()
+        self.panel = PanelRecetas(self, self.narrador)
 
         # Animacion de desplazamiento del panel
         self.abierto = False
         self.animacion = QPropertyAnimation(self.panel, b"pos", self)
         self.animacion.setDuration(DURACION_ANIMACION_MS)
+
+        self._gesto_texto = "None"
+        self._ultimo = "-"
 
         # Hilos
         self.hilo_gestos = HiloGestos()
@@ -497,9 +815,6 @@ class Ventana(QWidget):
         self.hilo_voz.estado.connect(self.al_estado_voz)
         self.hilo_voz.comando.connect(self.al_comando_voz)
         self.hilo_voz.error.connect(self.al_error)
-
-        self._gesto_texto = "None"
-        self._ultimo = "-"
 
         self.hilo_gestos.start()
         self.hilo_voz.start()
@@ -537,14 +852,37 @@ class Ventana(QWidget):
 
     # ---- Eventos ----
     def ejecutar(self, accion: str, origen: str, detalle: str):
+        # Las acciones del contenido solo se aplican con el menu abierto
         if accion == "abrir_menu":
             self._mover_panel(True)
         elif accion == "cerrar_menu":
+            self.narrador.detener()
             self._mover_panel(False)
+        elif accion == "subir":
+            if not self.abierto:
+                self._mover_panel(True)
+            else:
+                self.panel.volver_lista()
         elif accion == "siguiente" and self.abierto:
-            self.panel.mover_seleccion(+1)
+            self.panel.navegar(+1)
         elif accion == "anterior" and self.abierto:
-            self.panel.mover_seleccion(-1)
+            self.panel.navegar(-1)
+        elif accion == "aceptar" and self.abierto:
+            self.panel.aceptar()
+        elif accion == "ver_receta" and self.abierto:
+            self.panel.ver_receta()
+        elif accion == "comenzar_receta" and self.abierto:
+            self.panel.comenzar_receta()
+        elif accion == "volver" and self.abierto:
+            self.panel.volver_lista()
+        elif accion == "leer_ingredientes" and self.abierto:
+            self.panel.leer_ingredientes()
+        elif accion == "leer_materiales" and self.abierto:
+            self.panel.leer_materiales()
+        elif accion == "leer_paso" and self.abierto:
+            self.panel.leer_paso()
+        elif accion == "detener_lectura":
+            self.narrador.detener()
         elif accion == "salir":
             self.close()
         self._ultimo = f"{origen}: {detalle}"
@@ -579,14 +917,24 @@ class Ventana(QWidget):
         self._actualizar_hud()
 
     def keyPressEvent(self, evento):
-        if evento.key() in (Qt.Key.Key_Q, Qt.Key.Key_Escape):
+        tecla = evento.key()
+        if tecla in (Qt.Key.Key_Q, Qt.Key.Key_Escape):
             self.close()
-        elif evento.key() == Qt.Key.Key_M:  # atajo de pruebas
+        elif tecla == Qt.Key.Key_M:  # atajos de prueba
             self._mover_panel(not self.abierto)
+        elif tecla in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.ejecutar("aceptar", "teclado", "Enter")
+        elif tecla == Qt.Key.Key_Backspace:
+            self.ejecutar("volver", "teclado", "Retroceso")
+        elif tecla == Qt.Key.Key_Down:
+            self.ejecutar("siguiente", "teclado", "Flecha abajo")
+        elif tecla == Qt.Key.Key_Up:
+            self.ejecutar("anterior", "teclado", "Flecha arriba")
         else:
             super().keyPressEvent(evento)
 
     def closeEvent(self, evento):
+        self.narrador.detener()
         for hilo in (self.hilo_gestos, self.hilo_voz):
             hilo.requestInterruption()
         for hilo in (self.hilo_gestos, self.hilo_voz):

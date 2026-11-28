@@ -2,8 +2,8 @@
 Datos de las recetas que muestra el menu.
 
 Cada receta tiene:
-    nombre, dificultad, tiempo  -> se ven en la tarjeta
-    porciones, ingredientes, pasos -> para la pantalla "Ver receta" (siguiente etapa)
+    nombre, dificultad, tiempo      -> se ven en la tarjeta de la lista
+    porciones, ingredientes, materiales, pasos -> se ven en la pantalla interior de la receta
 
 Los tiempos y las cantidades son aproximados: son versiones tipicas de cada platillo.
 Para agregar una receta, copia uno de los bloques y cambia sus datos.
@@ -26,6 +26,13 @@ RECETAS = [
             "1 taza de caldo de pollo o agua",
             "Sal al gusto",
             "Crema, queso fresco y cebolla en aros para servir",
+        ],
+        "materiales": [
+            "1 olla pequeña",
+            "1 licuadora",
+            "1 sartén grande",
+            "Papel absorbente",
+            "Cuchillo y tabla para picar",
         ],
         "pasos": [
             "Cuece los tomates y los chiles en agua durante 8 a 10 minutos, hasta que cambien de color.",
@@ -54,6 +61,14 @@ RECETAS = [
             "200 g de queso Chihuahua, Oaxaca o manchego",
             "Sal al gusto",
         ],
+        "materiales": [
+            "1 olla pequeña",
+            "1 licuadora",
+            "1 sartén grande",
+            "1 refractario para horno",
+            "Horno",
+            "Papel absorbente",
+        ],
         "pasos": [
             "Prepara la salsa verde como en los chilaquiles verdes y agrégale la crema al licuarla.",
             "Fríe los totopos hasta que estén dorados, escúrrelos y sálalos.",
@@ -74,6 +89,13 @@ RECETAS = [
             "Para la salsa roja: 3 jitomates, 2 chiles guajillo, 1 diente de ajo, 1/4 de cebolla",
             "Sal al gusto",
             "Crema, queso fresco y cebolla para servir",
+        ],
+        "materiales": [
+            "2 ollas pequeñas",
+            "1 licuadora",
+            "2 sartenes",
+            "Papel absorbente",
+            "Cuchillo y tabla para picar",
         ],
         "pasos": [
             "Prepara la salsa verde: cuece los tomates con el chile, licúa con la cebolla y el cilantro, y sazona.",
@@ -96,6 +118,12 @@ RECETAS = [
             "1 o 2 chiles serranos picados",
             "1 cucharada de aceite",
             "Sal al gusto",
+        ],
+        "materiales": [
+            "1 sartén",
+            "1 tazón",
+            "1 tenedor o batidor",
+            "Cuchillo y tabla para picar",
         ],
         "pasos": [
             "Calienta el aceite en una sartén y acitrona la cebolla con el chile durante 2 minutos.",
@@ -120,6 +148,13 @@ RECETAS = [
             "Sal al gusto",
             "Aguacate, queso fresco y crema para servir",
         ],
+        "materiales": [
+            "1 olla grande",
+            "1 sartén",
+            "1 licuadora",
+            "Papel absorbente",
+            "Cuchillo y tabla para picar",
+        ],
         "pasos": [
             "Fríe las tiras de tortilla hasta que estén doradas y crujientes. Escúrrelas y resérvalas.",
             "Fríe los chiles pasilla unos segundos, sin que se quemen, y apártalos.",
@@ -142,6 +177,11 @@ RECETAS = [
             "El jugo de 1 limón",
             "Sal al gusto",
             "1 jitomate picado (opcional)",
+        ],
+        "materiales": [
+            "1 molcajete o tazón",
+            "1 tenedor o machacador",
+            "Cuchillo y tabla para picar",
         ],
         "pasos": [
             "Machaca los aguacates con un tenedor, dejando algunos trozos.",
