@@ -165,6 +165,7 @@ COMANDOS_VOZ = {
     "pausar": "pausar",
     "continuar": "reanudar",
     "cancelar temporizador": "cancelar_temporizador",
+    "hola": "saludar",
 }
 
 # Temporizadores por voz: "temporizador cinco minutos" -> accion "temporizador:300"
@@ -1008,6 +1009,9 @@ class PanelRecetas(QFrame):
         if self.narrador is not None:
             self.narrador.leer("Búsqueda limpiada.")
 
+    def saludar(self):
+        if self.narrador is not None:
+            self.narrador.leer("Buenos días, ¿qué vamos a cocinar hoy?.")
 
 # --------------------------------------------------------------------------
 # Hilos: gestos y voz

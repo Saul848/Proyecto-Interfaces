@@ -42,6 +42,7 @@ RECETAS = [
             "Cocina la salsa en una sartén con una cucharada de aceite durante 5 a 8 minutos.",
             "Agrega los totopos, mezcla durante un minuto para que queden crujientes y sirve de inmediato.",
             "Termina con crema, queso fresco desmenuzado y aros de cebolla.",
+            "Haz terminado. Disfruta"
         ],
     },
     {
@@ -77,6 +78,7 @@ RECETAS = [
             "Calienta la salsa en una sartén durante 5 minutos y mezcla con los totopos.",
             "Pasa todo a un refractario, agrega el pollo deshebrado y cubre con el queso.",
             "Gratina en el horno a 200 °C durante 5 a 8 minutos, hasta que el queso se derrita y se dore.",
+            "Haz terminado. Disfruta"
         ],
     },
     {
@@ -107,6 +109,7 @@ RECETAS = [
             "Calienta cada salsa por separado en una sartén durante 5 minutos.",
             "Divide los totopos en dos partes: una con la salsa verde y otra con la roja, cada una en su mitad del plato.",
             "Sirve con crema, queso fresco y cebolla.",
+            "Haz terminado. Disfruta"
         ],
     },
     {
@@ -134,6 +137,7 @@ RECETAS = [
             "Agrega el jitomate y cocina 3 minutos más, hasta que suelte su jugo.",
             "Bate los huevos con un poco de sal y viértelos en la sartén.",
             "Mueve de vez en cuando hasta que cuajen al punto que prefieras y sirve caliente.",
+            "Disfruta"
         ],
     },
     {
@@ -167,6 +171,7 @@ RECETAS = [
             "En una olla con un poco de aceite, cocina la salsa durante 8 minutos.",
             "Agrega el caldo de pollo, sal y deja hervir a fuego bajo durante 15 minutos.",
             "Sirve la sopa con las tiras de tortilla, el aguacate en cubos, el queso, la crema y el chile pasilla troceado.",
+            "Haz terminado. Disfruta"
         ],
     },
     {
@@ -194,6 +199,7 @@ RECETAS = [
             "Agrega la cebolla, el chile, el cilantro y el jitomate si lo usas.",
             "Añade el jugo de limón y la sal, y mezcla.",
             "Sirve de inmediato con totopos, para que no se oscurezca.",
+            "Haz terminado. Disfruta"
         ],
     },
 ]
