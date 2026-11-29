@@ -19,7 +19,7 @@ import queue
 import re
 import threading
 
-VELOCIDAD = -1   # de -10 (muy lenta) a 10 (muy rapida); 0 es la normal
+VELOCIDAD = 1   # de -10 (muy lenta) a 10 (muy rapida); 0 es la normal
 VOLUMEN = 100    # de 0 a 100
 
 # Banderas de SAPI para SpVoice.Speak

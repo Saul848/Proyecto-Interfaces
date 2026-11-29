@@ -130,6 +130,7 @@ COMANDOS_VOZ = {
     "buscar receta": "buscar_receta",
     "limpiar busqueda": "limpiar_busqueda",
     "borrar busqueda": "limpiar_busqueda",
+    "hola": "saludar",
 }
 
 
@@ -764,6 +765,10 @@ class PanelRecetas(QFrame):
         self.busqueda.clear()
         if self.narrador is not None:
             self.narrador.leer("Búsqueda limpiada.")
+
+    def saludar(self):
+        if self.narrador is not None:
+            self.narrador.leer("Buenos días, ¿qué vamos a cocinar hoy?.")
 
 # --------------------------------------------------------------------------
 # Hilos: gestos y voz
