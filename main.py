@@ -99,8 +99,8 @@ VENTANA_GESTOS = 10
 CUADROS_GESTO_DEFECTO = 6
 CUADROS_GESTO = {"ILoveYou": 5}     # gestos dificiles de mantener limpios: piden menos cuadros
 ENFRIAMIENTO = 1.5            # segundos minimos entre dos disparos del mismo gesto
-CONFIANZA_MINIMA = 0.5
-CONFIANZA_GESTO = {"ILoveYou": 0.35}  # confianza minima propia (el resto usa CONFIANZA_MINIMA)
+CONFIANZA_MINIMA = 0.55
+CONFIANZA_GESTO = {"ILoveYou": 0.4}  # confianza minima propia (el resto usa CONFIANZA_MINIMA)
 
 DURACION_ANIMACION_MS = 450   # duracion de la animacion del menu
 ANCHO_PANEL = 1.0            # fraccion del ancho de la pantalla
