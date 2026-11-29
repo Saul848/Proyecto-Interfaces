@@ -124,6 +124,9 @@ COMANDOS_VOZ = {
     "detener lectura": "detener_lectura",
     "silencio": "detener_lectura",
     "salir": "salir",
+    "buscar receta": "buscar_receta",
+    "limpiar busqueda": "limpiar_busqueda",
+    "borrar busqueda": "limpiar_busqueda",
 }
 
 
@@ -662,6 +665,49 @@ class PanelRecetas(QFrame):
         receta = self.tarjetas[self.seleccionada].receta
         self.narrador.leer(self._texto_resumen_receta(receta, posicion))
 
+    def buscar_por_voz(self, consulta: str):
+        """Aplica un texto de búsqueda recibido por voz y filtra la lista."""
+        texto = " ".join(consulta.strip().lower().split())
+        prefijos = (
+            "buscas una receta de ",
+            "buscas receta de ",
+            "buscar una receta de ",
+            "buscar receta de ",
+            "quiero una receta de ",
+            "quiero receta de ",
+            "buscas ",
+            "buscar ",
+            "quiero ",
+            "receta de ",
+        )
+        for prefijo in prefijos:
+            if texto.startswith(prefijo):
+                texto = texto[len(prefijo):].strip()
+                break
+
+        if not texto:
+            if self.narrador is not None:
+                self.narrador.leer("No alcancé a escuchar el nombre de la receta.")
+            return
+
+        if self._vista == "detalle":
+            self.volver_lista()
+        self.busqueda.setText(texto)
+        visibles = self._indices_visibles()
+        if self.narrador is not None:
+            if visibles:
+                self.narrador.leer(f"Buscando {texto}. {len(visibles)} coincidencias.")
+            else:
+                self.narrador.leer(f"Buscando {texto}. No encontré recetas con ese nombre.")
+                
+    def limpiar_busqueda(self):
+        """Limpia el cuadro de búsqueda y muestra todas las recetas."""
+        if self._vista == "detalle":
+            self.volver_lista()
+        self.busqueda.clear()
+        if self.narrador is not None:
+            self.narrador.leer("Búsqueda limpiada.")
+
 # --------------------------------------------------------------------------
 # Hilos: gestos y voz
 # --------------------------------------------------------------------------
@@ -734,18 +780,28 @@ class HiloGestos(QThread):
         finally:
             camara.release()
 
-
 class HiloVoz(QThread):
     estado = pyqtSignal(str)          # "espera" o "activo"
     comando = pyqtSignal(str, str)    # (accion, frase)
+    texto_busqueda = pyqtSignal(str)  # nombre o termino dictado para filtrar recetas
     error = pyqtSignal(str)
+
+    def __init__(self, padre=None):
+        super().__init__(padre)
+        self._esperando_busqueda_hasta = 0.0
+        self._solicitar_reset_busqueda = False
+
+    def solicitar_busqueda(self, segundos: float = 6.0):
+        """Activa una ventana de escucha libre para dictar el nombre de una receta."""
+        self._esperando_busqueda_hasta = time.monotonic() + segundos
+        self._solicitar_reset_busqueda = True
 
     def run(self):
         try:
             SetLogLevel(-1)  # silencia los mensajes internos de Vosk
             modelo = Model(str(buscar_modelo_vosk()))
 
-            # Dos reconocedores con gramaticas distintas:
+            # Dos reconocedores cerrados:
             #   rec_clave: solo conoce la palabra clave (modo espera, siempre activo)
             #   rec_cmd:   solo conoce los comandos (modo activo, unos segundos)
             rec_clave = KaldiRecognizer(
@@ -754,6 +810,8 @@ class HiloVoz(QThread):
             rec_cmd = KaldiRecognizer(
                 modelo, 16000, json.dumps(list(COMANDOS_VOZ) + ["[unk]"], ensure_ascii=False)
             )
+            # Reconocedor abierto para escuchar el nombre de la receta al buscar
+            rec_busqueda = KaldiRecognizer(modelo, 16000)
 
             audio = queue.Queue()
 
@@ -762,19 +820,48 @@ class HiloVoz(QThread):
 
             activo = False
             activo_hasta = 0.0
+            buscando = False
 
             with sd.RawInputStream(
                 samplerate=16000, blocksize=4000, dtype="int16", channels=1, callback=callback
             ):
                 while not self.isInterruptionRequested():
+                    if self._solicitar_reset_busqueda:
+                        rec_busqueda.Reset()
+                        self._solicitar_reset_busqueda = False
+                        buscando = True
+
                     try:
                         datos = audio.get(timeout=0.2)
                     except queue.Empty:
-                        continue
+                        datos = None
+
                     ahora = time.monotonic()
 
+                    # 1. MODO BUSQUEDA LIBRE: escuchar el nombre de la receta
+                    if ahora < self._esperando_busqueda_hasta:
+                        if datos is not None and rec_busqueda.AcceptWaveform(datos):
+                            texto = json.loads(rec_busqueda.Result()).get("text", "").strip()
+                            if texto:
+                                self._esperando_busqueda_hasta = 0.0
+                                buscando = False
+                                rec_clave.Reset()
+                                self.texto_busqueda.emit(texto)
+                        continue
+                    elif buscando:
+                        # Se acabo el tiempo de busqueda: toma lo que haya quedado en FinalResult
+                        final_texto = json.loads(rec_busqueda.FinalResult()).get("text", "").strip()
+                        rec_busqueda.Reset()
+                        buscando = False
+                        rec_clave.Reset()
+                        self.texto_busqueda.emit(final_texto)
+                        continue
+
+                    if datos is None:
+                        continue
+
+                    # 2. MODO ACTIVO: buscar un comando cerrado
                     if ahora < activo_hasta:
-                        # MODO ACTIVO: buscar un comando
                         if rec_cmd.AcceptWaveform(datos):
                             texto = json.loads(rec_cmd.Result()).get("text", "").strip()
                             if texto in COMANDOS_VOZ:
@@ -783,7 +870,7 @@ class HiloVoz(QThread):
                                 self.estado.emit("espera")
                                 rec_clave.Reset()
                     else:
-                        # MODO ESPERA: solo la palabra clave
+                        # 3. MODO ESPERA: solo la palabra clave
                         if activo:  # se acabo el tiempo sin comando
                             activo = False
                             self.estado.emit("espera")
@@ -792,7 +879,6 @@ class HiloVoz(QThread):
                         if rec_clave.AcceptWaveform(datos):
                             texto = json.loads(rec_clave.Result()).get("text", "")
                         else:
-                            # El resultado parcial reacciona sin esperar el silencio
                             texto = json.loads(rec_clave.PartialResult()).get("partial", "")
 
                         if PALABRA_CLAVE in texto.split():
@@ -852,6 +938,8 @@ class Ventana(QWidget):
 
         self.hilo_gestos.start()
         self.hilo_voz.start()
+
+        self.hilo_voz.texto_busqueda.connect(self.al_texto_busqueda_voz)
 
     # ---- Posicion y animacion del panel ----
     def _x_panel(self):
@@ -929,6 +1017,13 @@ class Ventana(QWidget):
             self.narrador.detener()
         elif accion == "salir":
             self.close()
+        elif accion == "buscar_receta":
+            self._mover_panel(True)
+            if self.narrador is not None:
+                self.narrador.leer("¿Qué receta buscas?")
+                self.hilo_voz.solicitar_busqueda(6.0)
+            elif accion == "limpiar_busqueda" and self.abierto:
+                self.panel.limpiar_busqueda()
         self._ultimo = f"{origen}: {detalle}"
         self._actualizar_hud()
 
@@ -959,6 +1054,12 @@ class Ventana(QWidget):
     def al_error(self, mensaje: str):
         print(mensaje)
         self._ultimo = mensaje
+        self._actualizar_hud()
+
+    def al_texto_busqueda_voz(self, texto: str):
+        self._mover_panel(True)
+        self.panel.buscar_por_voz(texto)
+        self._ultimo = f"voz búsqueda: {texto}"
         self._actualizar_hud()
 
     def keyPressEvent(self, evento):
