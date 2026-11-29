@@ -48,9 +48,10 @@ from PyQt6.QtCore import (
     QRectF,
     Qt,
     QThread,
+    QTimer,
     pyqtSignal,
 )
-from PyQt6.QtGui import QColor, QImage, QPainter
+from PyQt6.QtGui import QColor, QImage, QPainter, QPen
 from PyQt6.QtWidgets import (
     QApplication,
     QFrame,
@@ -83,8 +84,8 @@ ENFRIAMIENTO = 1.5            # segundos minimos entre dos disparos del mismo ge
 CONFIANZA_MINIMA = 0.5
 
 DURACION_ANIMACION_MS = 450   # duracion de la animacion del menu
-ANCHO_PANEL = 0.85            # fraccion del ancho de la pantalla
-ALTO_PANEL = 0.62             # fraccion del alto de la pantalla
+ANCHO_PANEL = 1.0            # fraccion del ancho de la pantalla
+ALTO_PANEL = 0.96             # fraccion del alto de la pantalla
 
 # Si es True, al comenzar la receta y al cambiar de paso se lee el paso en voz alta
 LEER_PASOS_AUTOMATICO = True
@@ -130,102 +131,8 @@ def buscar_modelo_vosk() -> Path:
             return carpeta
     raise FileNotFoundError("No encontré un modelo de Vosk dentro de la carpeta models/")
 
-
-# --------------------------------------------------------------------------
-# Estilos (QSS: el "CSS" de Qt)
-# --------------------------------------------------------------------------
-ESTILO = """
-QWidget { font-family: "Segoe UI"; }
-
-/* ---- Panel del menu ---- */
-#panel {
-    background: white;
-    border-top-left-radius: 28px;
-    border-top-right-radius: 28px;
-}
-#encabezado {
-    background: #D9D9D9;
-    border-top-left-radius: 28px;
-    border-top-right-radius: 28px;
-}
-#titulo {
-    font-size: 34px;
-    color: black;
-    padding-bottom: 6px;
-    border-bottom: 2px solid black;
-}
-#busqueda {
-    background: white;
-    color: black;
-    border: 1px solid black;
-    border-radius: 8px;
-    padding: 8px 12px;
-    font-size: 18px;
-}
-#ayuda { font-size: 16px; color: black; }
-
-QScrollArea { background: transparent; border: none; }
-QScrollArea > QWidget > QWidget { background: transparent; }
-QScrollBar:vertical { background: transparent; width: 10px; margin: 4px; }
-QScrollBar::handle:vertical { background: #BDBDBD; border-radius: 4px; min-height: 30px; }
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-
-/* ---- Tarjetas de la lista ---- */
-#tarjeta {
-    background: #D9D9D9;
-    border: 2px solid transparent;
-    border-radius: 16px;
-}
-#tarjeta[seleccionada="si"] { border: 2px solid #1EA7FD; }
-#tarjetaTitulo { font-size: 22px; color: black; }
-#tarjetaDetalle { font-size: 17px; color: black; }
-
-/* ---- Pantalla interior de la receta ---- */
-#nombreReceta { font-size: 24px; color: black; }
-#botonComenzar, #botonVolver {
-    color: black;
-    border: none;
-    border-radius: 17px;
-    padding: 8px 26px;
-    font-size: 16px;
-}
-#botonComenzar { background: #3DDC00; }
-#botonComenzar:hover { background: #34BF00; }
-#botonVolver { background: #D9D9D9; }
-#botonVolver:hover { background: #C6C6C6; }
-
-#bloque { background: #D9D9D9; border-radius: 16px; }
-#bloqueTitulo { font-size: 22px; color: black; }
-#bloqueLista { font-size: 17px; color: black; }
-
-#pasoEtiqueta { font-size: 21px; color: black; }
-#tarjetaPaso {
-    background: #D9D9D9;
-    border: 2px solid transparent;
-    border-radius: 16px;
-}
-#tarjetaPaso[actual="si"] { border: 2px solid #1EA7FD; }
-#pasoTexto { font-size: 18px; color: black; }
-
-/* ---- Indicador de microfono ---- */
-#circulo {
-    background: #55A630;
-    border: 4px solid #CDCDCD;
-    border-radius: 38px;
-}
-#circulo[activo="si"] { background: #FF8C00; }
-#etiquetaVoz { color: white; font-size: 18px; }
-
-/* ---- Informacion de depuracion ---- */
-#hud {
-    color: white;
-    background: rgba(0, 0, 0, 110);
-    border-radius: 8px;
-    padding: 8px 12px;
-    font-size: 16px;
-}
-"""
-
+def cargar_estilo(ruta: Path) -> str:
+    return ruta.read_text(encoding="utf-8")
 
 def repintar(widget):
     """Obliga a Qt a volver a aplicar el estilo despues de cambiar una propiedad."""
@@ -262,6 +169,67 @@ class VideoWidget(QWidget):
         pintor.drawImage(QRectF(0, 0, ancho, alto), self._imagen, origen)
 
 
+def comando(texto: str) -> str:
+    """Resalta un comando de voz dentro de un texto de ayuda (color Ball)."""
+    return f"<span style='color:#d93a1a; font-weight:bold;'>«{texto}»</span>"
+
+
+class OndaVoz(QWidget):
+    """Barras de sonido del encabezado: quietas en espera, animadas al escuchar."""
+
+    ALTURAS = (0.3, 0.55, 0.9, 0.45, 0.75, 1.0, 0.5, 0.7, 0.35, 0.6, 0.25)
+
+    def __init__(self, padre=None):
+        super().__init__(padre)
+        self.setFixedSize(len(self.ALTURAS) * 9, 40)
+        self._fase = 0
+        self._activa = False
+        self._reloj = QTimer(self)
+        self._reloj.setInterval(90)
+        self._reloj.timeout.connect(self._avanzar)
+
+    def activar(self, si: bool):
+        self._activa = si
+        if si:
+            self._reloj.start()
+        else:
+            self._reloj.stop()
+            self._fase = 0
+            self.update()
+
+    def _avanzar(self):
+        self._fase = (self._fase + 1) % len(self.ALTURAS)
+        self.update()
+
+    def paintEvent(self, evento):
+        pintor = QPainter(self)
+        pintor.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pintor.setPen(Qt.PenStyle.NoPen)
+        pintor.setBrush(QColor("#ff4f2d") if self._activa else QColor(253, 251, 237, 110))
+        n = len(self.ALTURAS)
+        for i in range(n):
+            h = self.ALTURAS[(i + self._fase) % n] if self._activa else 0.25
+            alto = max(5.0, h * self.height())
+            pintor.drawRoundedRect(QRectF(i * 9, (self.height() - alto) / 2, 4, alto), 2, 2)
+
+
+class Microfono(QFrame):
+    """Circulo de voz (colores en el .qss) con el icono de microfono dibujado encima."""
+
+    def paintEvent(self, evento):
+        super().paintEvent(evento)
+        activo = self.property("activo") == "si"
+        pintor = QPainter(self)
+        pintor.setRenderHint(QPainter.RenderHint.Antialiasing)
+        lapiz = QPen(QColor("#013a37") if activo else QColor("#fdfbed"), 3)
+        lapiz.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pintor.setPen(lapiz)
+        cx, cy = self.width() / 2, self.height() / 2 - 3
+        pintor.drawRoundedRect(QRectF(cx - 8, cy - 18, 16, 24), 8, 8)
+        pintor.drawArc(QRectF(cx - 15, cy - 14, 30, 30), 180 * 16, 180 * 16)
+        pintor.drawLine(int(cx), int(cy + 16), int(cx), int(cy + 23))
+
+
 class TarjetaReceta(QFrame):
     """Tarjeta de la lista: nombre, dificultad y tiempo."""
 
@@ -272,15 +240,22 @@ class TarjetaReceta(QFrame):
         self.setProperty("seleccionada", "no")
 
         capa = QVBoxLayout(self)
-        capa.setContentsMargins(16, 12, 16, 12)
-        capa.setSpacing(6)
+        capa.setContentsMargins(24, 18, 24, 18)
+        capa.setSpacing(10)
 
         titulo = QLabel(f"Receta {numero}: {receta['nombre']}")
         titulo.setObjectName("tarjetaTitulo")
-        detalle = QLabel(f"Dificultad: {receta['dificultad']}      Tiempo: {receta['tiempo']}")
-        detalle.setObjectName("tarjetaDetalle")
+        chip_dif = QLabel(f"Dificultad: {receta['dificultad']}")
+        chip_dif.setObjectName("chipDificultad")
+        chip_tiempo = QLabel(f"Tiempo: {receta['tiempo']}")
+        chip_tiempo.setObjectName("chipTiempo")
+        chips = QHBoxLayout()
+        chips.setSpacing(10)
+        chips.addWidget(chip_dif)
+        chips.addWidget(chip_tiempo)
+        chips.addStretch()
         capa.addWidget(titulo)
-        capa.addWidget(detalle)
+        capa.addLayout(chips)
 
     def seleccionar(self, si: bool):
         self.setProperty("seleccionada", "si" if si else "no")
@@ -290,21 +265,30 @@ class TarjetaReceta(QFrame):
 class TarjetaPaso(QFrame):
     """Tarjeta con el texto de un paso. El paso actual se resalta con borde azul."""
 
-    def __init__(self, texto: str):
+    def __init__(self, numero: int, texto: str):
         super().__init__()
         self.setObjectName("tarjetaPaso")
         self.setProperty("actual", "no")
+        self.numero = numero
 
         capa = QVBoxLayout(self)
-        capa.setContentsMargins(18, 14, 18, 14)
-        etiqueta = QLabel(texto)
-        etiqueta.setObjectName("pasoTexto")
-        etiqueta.setWordWrap(True)
-        capa.addWidget(etiqueta)
+        capa.setContentsMargins(22, 16, 22, 18)
+        capa.setSpacing(6)
+        self.etiqueta_numero = QLabel(f"PASO {numero}")
+        self.etiqueta_numero.setObjectName("pasoNumero")
+        self.etiqueta_texto = QLabel(texto)
+        self.etiqueta_texto.setObjectName("pasoTexto")
+        self.etiqueta_texto.setWordWrap(True)
+        capa.addWidget(self.etiqueta_numero)
+        capa.addWidget(self.etiqueta_texto)
 
     def marcar(self, si: bool):
         self.setProperty("actual", "si" if si else "no")
-        repintar(self)
+        self.etiqueta_numero.setText(
+            f"PASO {self.numero}  ·  ESTÁS EN ESTE PASO" if si else f"PASO {self.numero}"
+        )
+        for widget in (self, self.etiqueta_numero, self.etiqueta_texto):
+            repintar(widget)
 
 
 class VistaReceta(QWidget):
@@ -348,9 +332,10 @@ class VistaReceta(QWidget):
         raiz.addWidget(self.area)
 
     @staticmethod
-    def _bloque(titulo: str, elementos: list) -> QFrame:
+    def _bloque(titulo: str, elementos: list, claro: bool = False) -> QFrame:
         marco = QFrame()
         marco.setObjectName("bloque")
+        marco.setProperty("claro", "si" if claro else "no")
         capa = QVBoxLayout(marco)
         capa.setContentsMargins(20, 16, 20, 16)
         capa.setSpacing(8)
@@ -379,21 +364,18 @@ class VistaReceta(QWidget):
         contenido = QWidget()
         capa = QVBoxLayout(contenido)
         capa.setContentsMargins(44, 12, 44, 24)
-        capa.setSpacing(10)
+        capa.setSpacing(14)
 
         columnas = QHBoxLayout()
-        columnas.setSpacing(28)
+        columnas.setSpacing(24)
         columnas.addWidget(self._bloque("Ingredientes:", receta["ingredientes"]), 1)
-        columnas.addWidget(self._bloque("Materiales:", receta["materiales"]), 1)
+        columnas.addWidget(self._bloque("Materiales:", receta["materiales"], claro=True), 1)
         capa.addLayout(columnas)
         capa.addSpacing(10)
 
         self.pasos = []
         for i, texto in enumerate(receta["pasos"], start=1):
-            etiqueta = QLabel(f"Paso {i}.-")
-            etiqueta.setObjectName("pasoEtiqueta")
-            tarjeta = TarjetaPaso(texto)
-            capa.addWidget(etiqueta)
+            tarjeta = TarjetaPaso(i, texto)
             capa.addWidget(tarjeta)
             self.pasos.append(tarjeta)
         capa.addStretch()
@@ -434,8 +416,8 @@ class PanelRecetas(QFrame):
         encabezado = QFrame()
         encabezado.setObjectName("encabezado")
         capa_enc = QVBoxLayout(encabezado)
-        capa_enc.setContentsMargins(44, 30, 44, 18)
-        capa_enc.setSpacing(12)
+        capa_enc.setContentsMargins(44, 30, 44, 26)
+        capa_enc.setSpacing(16)
 
         self.titulo = QLabel("Recetas")
         self.titulo.setObjectName("titulo")
@@ -444,13 +426,20 @@ class PanelRecetas(QFrame):
         self.busqueda.setPlaceholderText("Buscar recetas")
         # Evita que el buscador capture el teclado al abrir la app
         self.busqueda.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.onda = OndaVoz()
         self.ayuda = QLabel()
         self.ayuda.setObjectName("ayuda")
+        self.ayuda.setTextFormat(Qt.TextFormat.RichText)
+        self.ayuda.setWordWrap(True)
 
-        capa_enc.addWidget(self.titulo)
+        fila_titulo = QHBoxLayout()
+        fila_titulo.addWidget(self.titulo)
+        fila_titulo.addStretch()
+        fila_titulo.addWidget(self.onda)
+        capa_enc.addLayout(fila_titulo)
         capa_enc.addWidget(self.busqueda)
-        capa_enc.addWidget(self.ayuda)
         raiz.addWidget(encabezado)
+        raiz.addWidget(self.ayuda)  # la ayuda va sobre el fondo crema, bajo el encabezado
 
         # Pila de vistas
         self.pila = QStackedWidget()
@@ -459,8 +448,8 @@ class PanelRecetas(QFrame):
         # Vista 1: lista de tarjetas con desplazamiento
         contenedor = QWidget()
         capa_lista = QVBoxLayout(contenedor)
-        capa_lista.setContentsMargins(44, 24, 44, 24)
-        capa_lista.setSpacing(20)
+        capa_lista.setContentsMargins(44, 20, 44, 24)
+        capa_lista.setSpacing(18)
 
         self.tarjetas = []
         for i, receta in enumerate(RECETAS, start=1):
@@ -492,11 +481,13 @@ class PanelRecetas(QFrame):
 
     def _poner_ayuda_lista(self):
         self.ayuda.setText(
-            f'Di: buscar receta para buscar. Di: "Ver receta" para abrir la receta {self.seleccionada + 1}'
+            f"Di {comando('Buscar receta')} para buscar. "
+            f"Di {comando('Ver receta')} para abrir la receta {self.seleccionada + 1}."
         )
 
     def poner_escuchando(self, escuchando: bool):
         self._escuchando = escuchando
+        self.onda.activar(escuchando)
         self._actualizar_titulo()
 
     # ---- Lista ----
@@ -548,7 +539,8 @@ class PanelRecetas(QFrame):
         self._vista = "detalle"
         self._titulo_base = "Receta"
         self.ayuda.setText(
-            f'Di: "leer ingredientes". Di: "Comenzar receta" para iniciar la receta {self.seleccionada + 1}'
+            f"Di {comando('Leer ingredientes')}. "
+            f"Di {comando('Comenzar receta')} para iniciar la receta {self.seleccionada + 1}."
         )
         self._actualizar_titulo()
 
@@ -784,7 +776,7 @@ class Ventana(QWidget):
         self.hud = QLabel("Gesto: None\nÚltimo: -", self)
         self.hud.setObjectName("hud")
 
-        self.circulo = QFrame(self)
+        self.circulo = Microfono(self)
         self.circulo.setObjectName("circulo")
         self.circulo.setFixedSize(76, 76)
         self.circulo.setProperty("activo", "no")
@@ -846,9 +838,16 @@ class Ventana(QWidget):
         if self.animacion.state() != QPropertyAnimation.State.Running:
             self.panel.move(self._x_panel(), self._y_panel(self.abierto))
         self.circulo.move((ancho - self.circulo.width()) // 2, alto - 150)
-        self.etiqueta_voz.setGeometry(0, alto - 62, ancho, 30)
+        self._centrar_etiqueta()
         self.hud.move(20, 20)
         self.hud.adjustSize()
+
+    def _centrar_etiqueta(self):
+        """La etiqueta de voz es una pastilla centrada, no una barra de lado a lado."""
+        self.etiqueta_voz.adjustSize()
+        self.etiqueta_voz.move(
+            (self.width() - self.etiqueta_voz.width()) // 2, self.height() - 66
+        )
 
     # ---- Eventos ----
     def ejecutar(self, accion: str, origen: str, detalle: str):
@@ -909,6 +908,7 @@ class Ventana(QWidget):
         self.circulo.setProperty("activo", "si" if activo else "no")
         repintar(self.circulo)
         self.etiqueta_voz.setText("Escuchando comando..." if activo else f'Di "{PALABRA_CLAVE}"')
+        self._centrar_etiqueta()
         self.panel.poner_escuchando(activo)
 
     def al_error(self, mensaje: str):
@@ -944,7 +944,9 @@ class Ventana(QWidget):
 
 def main():
     app = QApplication(sys.argv)
-    app.setStyleSheet(ESTILO)
+    estilo_qss = BASE / "estilos.qss"
+    if estilo_qss.exists():
+        app.setStyleSheet(cargar_estilo(estilo_qss))
     ventana = Ventana()
     ventana.showFullScreen()
     sys.exit(app.exec())

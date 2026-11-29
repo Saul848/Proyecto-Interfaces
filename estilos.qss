@@ -1,0 +1,256 @@
+/* ===== Recetario por voz: paleta Moss / Vanille / Ball =====
+   Moss #025551 · Moss oscuro #013a37 · Vanille #fdfbed · Ball #ff4f2d */
+
+QWidget {
+    font-family: "Segoe UI";
+    color: #025551;
+}
+
+/* ---- Panel deslizante ---- */
+#panel {
+    background-color: #fdfbed;
+    border-top-left-radius: 32px;
+    border-top-right-radius: 32px;
+}
+
+/* Cabecera Moss con esquinas inferiores redondeadas */
+#encabezado {
+    background-color: #025551;
+    border-top-left-radius: 32px;
+    border-top-right-radius: 32px;
+    border-bottom-left-radius: 36px;
+    border-bottom-right-radius: 36px;
+}
+
+#titulo {
+    font-family: "Georgia";
+    font-size: 36px;
+    font-weight: bold;
+    color: #fdfbed;
+    padding-bottom: 6px;
+    border-bottom: 3px solid #ff4f2d;
+}
+
+#busqueda {
+    background-color: #fdfbed;
+    color: #025551;
+    border: 3px solid #fdfbed;
+    border-radius: 18px;
+    padding: 10px 18px;
+    font-size: 19px;
+    font-weight: 500;
+}
+
+#busqueda:focus {
+    border: 3px solid #ff4f2d;
+    background-color: #ffffff;
+}
+
+/* Ayuda de comandos sobre fondo crema, bajo el encabezado */
+#ayuda {
+    font-size: 17px;
+    color: #025551;
+    padding: 16px 44px 0px 44px;
+}
+
+/* ---- Desplazamiento ---- */
+QScrollArea {
+    background-color: transparent;
+    border: none;
+}
+
+QScrollArea > QWidget > QWidget {
+    background-color: transparent;
+}
+
+QScrollBar:vertical {
+    background-color: transparent;
+    width: 10px;
+    margin: 4px;
+}
+
+QScrollBar::handle:vertical {
+    background-color: #025551;
+    border-radius: 5px;
+    min-height: 30px;
+}
+
+QScrollBar::handle:vertical:hover {
+    background-color: #ff4f2d;
+}
+
+QScrollBar::add-line:vertical,
+QScrollBar::sub-line:vertical {
+    height: 0px;
+}
+
+/* ---- Tarjetas de la lista ---- */
+#tarjeta {
+    background-color: #ffffff;
+    border: 3px solid #e6e2c4;
+    border-radius: 24px;
+}
+
+#tarjeta[seleccionada="si"] {
+    background-color: #ffffff;
+    border: 3px solid #ff4f2d;
+}
+
+#tarjetaTitulo {
+    font-family: "Georgia";
+    font-size: 24px;
+    font-weight: bold;
+    color: #025551;
+}
+
+/* Chips de dificultad y tiempo */
+#chipDificultad {
+    background-color: #e3eee6;
+    color: #025551;
+    border-radius: 15px;
+    padding: 5px 14px;
+    font-size: 16px;
+    font-weight: bold;
+}
+
+#chipTiempo {
+    background-color: #ffe0d8;
+    color: #8a2410;
+    border-radius: 15px;
+    padding: 5px 14px;
+    font-size: 16px;
+    font-weight: bold;
+}
+
+/* ---- Interior de la receta ---- */
+#nombreReceta {
+    font-family: "Georgia";
+    font-size: 28px;
+    font-weight: bold;
+    color: #025551;
+}
+
+#botonComenzar,
+#botonVolver {
+    border-radius: 22px;
+    padding: 10px 28px;
+    font-size: 17px;
+    font-weight: bold;
+}
+
+#botonComenzar {
+    background-color: #ff4f2d;
+    color: #013a37;
+    border: 3px solid #ff4f2d;
+}
+
+#botonComenzar:hover {
+    background-color: #ff6a4d;
+    border: 3px solid #ff6a4d;
+}
+
+#botonVolver {
+    background-color: #fdfbed;
+    color: #025551;
+    border: 3px solid #025551;
+}
+
+#botonVolver:hover {
+    background-color: #e3eee6;
+}
+
+/* Ingredientes (Moss) y Materiales (claro) */
+#bloque {
+    background-color: #025551;
+    border: 3px solid #025551;
+    border-radius: 24px;
+}
+
+#bloque[claro="si"] {
+    background-color: #ffffff;
+    border: 3px solid #e6e2c4;
+}
+
+#bloqueTitulo {
+    font-family: "Georgia";
+    font-size: 23px;
+    font-weight: bold;
+    color: #ff4f2d;
+}
+
+#bloque[claro="si"] #bloqueTitulo {
+    color: #025551;
+}
+
+#bloqueLista {
+    font-size: 18px;
+    color: #fdfbed;
+}
+
+#bloque[claro="si"] #bloqueLista {
+    color: #013a37;
+}
+
+/* ---- Pasos ---- */
+#tarjetaPaso {
+    background-color: #e3eee6;
+    border: 3px solid #e3eee6;
+    border-radius: 24px;
+}
+
+#tarjetaPaso[actual="si"] {
+    background-color: #025551;
+    border: 3px solid #ff4f2d;
+}
+
+#pasoNumero {
+    font-size: 14px;
+    font-weight: bold;
+    color: #025551;
+}
+
+#tarjetaPaso[actual="si"] #pasoNumero {
+    color: #ffb09f;
+}
+
+#pasoTexto {
+    font-size: 19px;
+    color: #013a37;
+}
+
+#tarjetaPaso[actual="si"] #pasoTexto {
+    font-size: 22px;
+    color: #fdfbed;
+}
+
+/* ---- Microfono / voz ---- */
+#circulo {
+    background-color: #025551;
+    border: 4px solid #fdfbed;
+    border-radius: 38px;
+}
+
+#circulo[activo="si"] {
+    background-color: #ff4f2d;
+    border: 4px solid #fdfbed;
+}
+
+#etiquetaVoz {
+    color: #fdfbed;
+    background-color: #025551;
+    border: 2px solid #fdfbed;
+    border-radius: 18px;
+    padding: 6px 20px;
+    font-size: 18px;
+    font-weight: bold;
+}
+
+/* ---- HUD de depuracion ---- */
+#hud {
+    color: #fdfbed;
+    background-color: rgba(1, 58, 55, 200);
+    border: 1px solid rgba(253, 251, 237, 90);
+    border-radius: 12px;
+    padding: 8px 12px;
+    font-size: 16px;
+}
