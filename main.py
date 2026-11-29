@@ -51,7 +51,7 @@ from PyQt6.QtCore import (
     QTimer,
     pyqtSignal,
 )
-from PyQt6.QtGui import QColor, QImage, QPainter, QPen
+from PyQt6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
     QFrame,
@@ -75,6 +75,9 @@ from recetas import RECETAS
 BASE = Path(__file__).parent
 MODELOS = BASE / "models"
 MODELO_GESTOS = MODELOS / "gesture_recognizer.task"
+
+TAM_MINIATURA = 96             # lado de la miniatura de la lista, en pixeles
+RADIO_MINIATURA = 20           # redondeo de sus esquinas
 
 PALABRA_CLAVE = "asistente"
 SEGUNDOS_ESCUCHA = 5
@@ -130,6 +133,43 @@ def buscar_modelo_vosk() -> Path:
         if carpeta.is_dir() and carpeta.name.startswith("vosk-model"):
             return carpeta
     raise FileNotFoundError("No encontré un modelo de Vosk dentro de la carpeta models/")
+
+def cargar_miniatura(ruta, lado=TAM_MINIATURA, radio=RADIO_MINIATURA):
+    """Carga una foto, la recorta cuadrada desde el centro y le redondea las esquinas.
+
+    Devuelve None si la receta no tiene foto o el archivo no existe / no se puede leer.
+    """
+    if not ruta:
+        return None
+    archivo = BASE / ruta
+    if not archivo.exists():
+        return None
+    original = QPixmap(str(archivo))
+    if original.isNull():
+        return None
+
+    factor = 2  # se dibuja al doble de resolucion para que se vea nitida
+    grande = lado * factor
+    escalada = original.scaled(
+        grande, grande,
+        Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+        Qt.TransformationMode.SmoothTransformation,
+    )
+    recorte = escalada.copy(
+        (escalada.width() - grande) // 2, (escalada.height() - grande) // 2, grande, grande
+    )
+    resultado = QPixmap(grande, grande)
+    resultado.fill(Qt.GlobalColor.transparent)
+    pintor = QPainter(resultado)
+    pintor.setRenderHint(QPainter.RenderHint.Antialiasing)
+    contorno = QPainterPath()
+    contorno.addRoundedRect(QRectF(0, 0, grande, grande), radio * factor, radio * factor)
+    pintor.setClipPath(contorno)
+    pintor.drawPixmap(0, 0, recorte)
+    pintor.end()
+    resultado.setDevicePixelRatio(factor)
+    return resultado
+
 
 def cargar_estilo(ruta: Path) -> str:
     return ruta.read_text(encoding="utf-8")
@@ -239,12 +279,27 @@ class TarjetaReceta(QFrame):
         self.receta = receta
         self.setProperty("seleccionada", "no")
 
-        capa = QVBoxLayout(self)
-        capa.setContentsMargins(24, 18, 24, 18)
+        # Miniatura a la izquierda (si no hay foto se muestra un recuadro Moss) y el
+        # texto a la derecha
+        fila = QHBoxLayout(self)
+        fila.setContentsMargins(12, 12, 20, 12)
+        fila.setSpacing(18)
+
+        miniatura = QLabel()
+        miniatura.setObjectName("miniatura")
+        miniatura.setFixedSize(TAM_MINIATURA, TAM_MINIATURA)
+        foto = cargar_miniatura(receta.get("imagen"))
+        if foto is not None:
+            miniatura.setPixmap(foto)
+        fila.addWidget(miniatura)
+
+        capa = QVBoxLayout()
         capa.setSpacing(10)
+        fila.addLayout(capa, 1)
 
         titulo = QLabel(f"Receta {numero}: {receta['nombre']}")
         titulo.setObjectName("tarjetaTitulo")
+        titulo.setWordWrap(True)
         chip_dif = QLabel(f"Dificultad: {receta['dificultad']}")
         chip_dif.setObjectName("chipDificultad")
         chip_tiempo = QLabel(f"Tiempo: {receta['tiempo']}")
@@ -254,8 +309,10 @@ class TarjetaReceta(QFrame):
         chips.addWidget(chip_dif)
         chips.addWidget(chip_tiempo)
         chips.addStretch()
+        capa.addStretch()
         capa.addWidget(titulo)
         capa.addLayout(chips)
+        capa.addStretch()
 
     def seleccionar(self, si: bool):
         self.setProperty("seleccionada", "si" if si else "no")

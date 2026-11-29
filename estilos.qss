@@ -254,3 +254,9 @@ QScrollBar::sub-line:vertical {
     padding: 8px 12px;
     font-size: 16px;
 }
+
+/* ---- Miniatura de la receta (recuadro de relleno si no hay foto) ---- */
+#miniatura {
+    background-color: #025551;
+    border-radius: 20px;
+}

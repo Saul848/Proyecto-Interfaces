@@ -14,6 +14,7 @@ RECETAS = [
         "nombre": "Chilaquiles verdes",
         "dificultad": "Fácil",
         "tiempo": "30 minutos",
+        "imagen": "assets/chilaquiles_verdes.jpg",
         "porciones": 3,
         "ingredientes": [
             "12 tortillas de maíz (de preferencia del día anterior)",
@@ -47,6 +48,7 @@ RECETAS = [
         "nombre": "Chilaquiles verdes suizos",
         "dificultad": "Fácil",
         "tiempo": "40 minutos",
+        "imagen": "assets/chilaquiles_verdes_suizos.jpg",
         "porciones": 3,
         "ingredientes": [
             "12 tortillas de maíz",
@@ -81,6 +83,7 @@ RECETAS = [
         "nombre": "Chilaquiles verdes con rojo",
         "dificultad": "Fácil",
         "tiempo": "40 minutos",
+        "imagen": "assets/chilaquiles_verdes_con_rojo.jpg",
         "porciones": 3,
         "ingredientes": [
             "12 tortillas de maíz",
@@ -110,6 +113,7 @@ RECETAS = [
         "nombre": "Huevos a la mexicana",
         "dificultad": "Fácil",
         "tiempo": "15 minutos",
+        "imagen": "assets/huevos_a_la_mexicana.jpg",
         "porciones": 2,
         "ingredientes": [
             "4 huevos",
@@ -136,6 +140,7 @@ RECETAS = [
         "nombre": "Sopa de tortilla",
         "dificultad": "Media",
         "tiempo": "45 minutos",
+        "imagen": "assets/sopa_tortilla.jpg",
         "porciones": 4,
         "ingredientes": [
             "8 tortillas de maíz cortadas en tiras",
@@ -168,6 +173,7 @@ RECETAS = [
         "nombre": "Guacamole",
         "dificultad": "Fácil",
         "tiempo": "10 minutos",
+        "imagen": "assets/guacamole.jpg",
         "porciones": 4,
         "ingredientes": [
             "3 aguacates maduros",
