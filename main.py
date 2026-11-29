@@ -90,6 +90,9 @@ ALTO_PANEL = 0.96             # fraccion del alto de la pantalla
 # Si es True, al comenzar la receta y al cambiar de paso se lee el paso en voz alta
 LEER_PASOS_AUTOMATICO = True
 
+LEER_OPCIONES_AL_ABRIR = True
+
+LEER_SELECCION_LISTA = True
 # Gesto -> accion (Closed_Fist, Open_Palm, Pointing_Up, Thumb_Down, Thumb_Up, Victory, ILoveYou)
 GESTO_A_ACCION = {
     "Victory": "abrir_menu",
@@ -526,6 +529,7 @@ class PanelRecetas(QFrame):
         else:
             posicion = 0
         self.seleccionar(visibles[posicion])
+        self._leer_seleccion_actual()
 
     # ---- Interior de la receta ----
     def ver_receta(self):
@@ -618,7 +622,45 @@ class PanelRecetas(QFrame):
             if LEER_PASOS_AUTOMATICO:
                 return
         self.narrador.leer(self._texto_paso(self.paso_actual))
+    
+    def _texto_resumen_receta(self, receta: dict, numero: int | None = None) -> str:
+        prefijo = f"Opción {numero}. " if numero is not None else ""
+        return (
+            f"{prefijo}{receta['nombre']}, dificultad {receta['dificultad']}, "
+            f"tiempo {receta['tiempo']}."
+        )
 
+    def leer_opciones_recetas(self):
+        """Lee la opción marcada por defecto al abrir el menú."""
+        if not LEER_OPCIONES_AL_ABRIR or self.narrador is None or self._vista != "lista":
+            return
+
+        visibles = self._indices_visibles()
+        if not visibles:
+            self.narrador.leer("Menú abierto. No hay recetas que coincidan con la búsqueda.")
+            return
+
+        pos_actual = visibles.index(self.seleccionada) if self.seleccionada in visibles else 0
+        receta_actual = self.tarjetas[visibles[pos_actual]].receta
+
+        fragmentos = [
+            f"Menú de recetas. Tienes {len(visibles)} opciones.",
+            self._texto_resumen_receta(receta_actual, pos_actual + 1),
+            "Di siguiente receta, anterior receta, o ver receta para elegir.",
+        ]
+        print("DEBUG fragmentos:", fragmentos)
+        self.narrador.leer(fragmentos)
+
+    def _leer_seleccion_actual(self):
+        """Lee la receta seleccionada al cambiar de opción en la lista."""
+        if not LEER_SELECCION_LISTA or self.narrador is None or self._vista != "lista":
+            return
+        visibles = self._indices_visibles()
+        if not visibles or self.seleccionada not in visibles:
+            return
+        posicion = visibles.index(self.seleccionada) + 1
+        receta = self.tarjetas[self.seleccionada].receta
+        self.narrador.leer(self._texto_resumen_receta(receta, posicion))
 
 # --------------------------------------------------------------------------
 # Hilos: gestos y voz
@@ -829,6 +871,9 @@ class Ventana(QWidget):
             QEasingCurve.Type.OutCubic if abrir else QEasingCurve.Type.InCubic
         )
         self.animacion.start()
+        if abrir:
+            print("DEBUG: abriendo panel")
+            self.panel.leer_opciones_recetas()
 
     def resizeEvent(self, evento):
         super().resizeEvent(evento)
