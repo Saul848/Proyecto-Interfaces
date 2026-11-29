@@ -65,18 +65,18 @@ QScrollArea > QWidget > QWidget {
 
 QScrollBar:vertical {
     background-color: transparent;
-    width: 10px;
+    width: 8px;
     margin: 4px;
 }
 
 QScrollBar::handle:vertical {
-    background-color: #025551;
-    border-radius: 5px;
+    background-color: #b7cfc4;
+    border-radius: 4px;
     min-height: 30px;
 }
 
 QScrollBar::handle:vertical:hover {
-    background-color: #ff4f2d;
+    background-color: #025551;
 }
 
 QScrollBar::add-line:vertical,
@@ -173,7 +173,7 @@ QScrollBar::sub-line:vertical {
 
 #bloqueTitulo {
     font-family: "Georgia";
-    font-size: 23px;
+    font-size: 21px;
     font-weight: bold;
     color: #ff4f2d;
 }
@@ -183,7 +183,7 @@ QScrollBar::sub-line:vertical {
 }
 
 #bloqueLista {
-    font-size: 18px;
+    font-size: 16px;
     color: #fdfbed;
 }
 
@@ -204,7 +204,7 @@ QScrollBar::sub-line:vertical {
 }
 
 #pasoNumero {
-    font-size: 14px;
+    font-size: 16px;
     font-weight: bold;
     color: #025551;
 }
@@ -214,12 +214,12 @@ QScrollBar::sub-line:vertical {
 }
 
 #pasoTexto {
-    font-size: 19px;
+    font-size: 24px;
     color: #013a37;
 }
 
 #tarjetaPaso[actual="si"] #pasoTexto {
-    font-size: 22px;
+    font-size: 30px;
     color: #fdfbed;
 }
 
@@ -259,4 +259,70 @@ QScrollBar::sub-line:vertical {
 #miniatura {
     background-color: #025551;
     border-radius: 20px;
+}
+
+
+/* ---- Progreso de pasos ---- */
+#progresoTexto {
+    font-size: 22px;
+    font-weight: bold;
+    color: #025551;
+}
+
+QProgressBar#progreso {
+    background-color: #e3eee6;
+    border: none;
+    border-radius: 8px;
+}
+
+QProgressBar#progreso::chunk {
+    background-color: #ff4f2d;
+    border-radius: 8px;
+}
+
+/* ---- Temporizador ---- */
+#pildoraTimer {
+    background-color: #025551;
+    color: #fdfbed;
+    border: 3px solid #fdfbed;
+    border-radius: 26px;
+    padding: 8px 28px;
+    font-size: 24px;
+    font-weight: bold;
+}
+
+#pildoraTimer[estado="pausa"] {
+    background-color: #fdfbed;
+    color: #025551;
+    border: 3px solid #025551;
+}
+
+#pildoraTimer[estado="alarma"] {
+    background-color: #ff4f2d;
+    color: #013a37;
+    border: 3px solid #fdfbed;
+}
+
+#pildoraTimer[estado="alarma"][destello="si"] {
+    background-color: #fdfbed;
+    color: #8a2410;
+    border: 3px solid #ff4f2d;
+}
+
+/* Aviso grande al terminar el tiempo */
+#avisoTiempo {
+    font-family: "Georgia";
+    font-size: 60px;
+    font-weight: bold;
+    color: #013a37;
+    background-color: #ff4f2d;
+    border: 6px solid #fdfbed;
+    border-radius: 40px;
+    padding: 30px 70px;
+}
+
+#avisoTiempo[destello="si"] {
+    background-color: #fdfbed;
+    color: #8a2410;
+    border: 6px solid #ff4f2d;
 }
