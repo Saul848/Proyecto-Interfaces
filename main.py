@@ -17,7 +17,7 @@ Gestos:
     Open_Palm    (palma abierta)       : aceptar (en la lista abre la receta; en la receta la comienza)
     ILoveYou     (mano "te quiero")    : volver a la lista
     Closed_Fist  (puno cerrado)        : pausa / continuar: calla la lectura y pausa el temporizador;
-                                         si ya estaba en pausa, los continua
+                                        si ya estaba en pausa, los continua
 
 Voz (di primero la PALABRA_CLAVE):
     "abrir recetas", "cerrar recetas", "siguiente receta", "anterior receta",
